@@ -67,12 +67,11 @@ pub fn delete_project(id:i64,state:State<'_,ProjectData>)->Result<(),String>{
  if id<=0{return Err("Projeto inválido.".into())} let c=db(&state)?; c.execute("DELETE FROM projects WHERE id=?1",[id]).map_err(|e|e.to_string())?; Ok(())
 }
 #[tauri::command]
-pub fn attach_project_file(app:AppHandle,project_id:i64,state:State<'_,ProjectData>)->Result<Option<String>,String>{
+pub fn attach_project_file(project_id:i64,state:State<'_,ProjectData>)->Result<Option<String>,String>{
  if project_id<=0{return Err("Projeto inválido.".into())}
  let c=db(&state)?; let exists:i64=c.query_row("SELECT COUNT(*) FROM projects WHERE id=?1",[project_id],|r|r.get(0)).map_err(|e|e.to_string())?;
  if exists==0{return Err("Projeto não encontrado.".into())}
- let Some(path)=app.dialog().file().blocking_pick_file().map_err(|e|e.to_string())? else{return Ok(None)};
- let path=path.into_path().map_err(|e|e.to_string())?;
+ let Some(path)=rfd::FileDialog::new().pick_file() else{return Ok(None)};
  let meta=std::fs::metadata(&path).map_err(|e|e.to_string())?;
  let name=path.file_name().and_then(|s|s.to_str()).unwrap_or("Arquivo").to_string();
  let ext=path.extension().and_then(|s|s.to_str()).unwrap_or("").to_ascii_lowercase();

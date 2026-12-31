@@ -215,6 +215,24 @@ fn choose_file(app:tauri::AppHandle,state:State<'_,AppData>)->Result<Option<Stri
     Ok(Some(path.to_string_lossy().to_string()))
 }
 #[tauri::command]
+fn set_active_project_file(app:tauri::AppHandle,file_id:i64,state:State<'_,AppData>,projects:State<'_,projects::ProjectData>)->Result<String,String>{
+    if file_id<=0{return Err("Arquivo inválido.".into())}
+    let c=Connection::open(&projects.db_path).map_err(|e|e.to_string())?;
+    let path:String=c.query_row("SELECT path FROM project_files WHERE id=?1",[file_id],|r|r.get(0)).map_err(|e|e.to_string())?;
+    let path=PathBuf::from(path);
+    let ext=path.extension().and_then(|x|x.to_str()).unwrap_or("").to_ascii_lowercase();
+    if !["pdf","wdz"].contains(&ext.as_str()){return Err("Somente PDF e WDZ podem ser acompanhados.".into())}
+    if !path.is_file(){return Err("O arquivo original não está mais nesse local.".into())}
+    {
+      let mut inner=state.inner.lock().map_err(|e|e.to_string())?;
+      inner.watcher.take(); inner.file_path=Some(path.clone()); inner.last_snapshot=None;
+      let db=db_connect(&inner.db_path)?; save_setting(&db,"file_path",&path.to_string_lossy())?;
+    }
+    start_watch(&app,&state,path.clone())?;
+    update_file(&app,&state);
+    Ok(path.to_string_lossy().to_string())
+}
+#[tauri::command]
 fn set_goal(goal:u64,state:State<'_,AppData>)->Result<u64,String>{
     let goal=goal.clamp(1,100); let mut inner=state.inner.lock().map_err(|e|e.to_string())?;
     let c=db_connect(&inner.db_path)?; save_setting(&c,"daily_goal",&goal.to_string())?;

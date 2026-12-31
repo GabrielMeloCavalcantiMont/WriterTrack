@@ -2,8 +2,10 @@ use chrono::Local;
 use notify::{Config, Event, RecommendedWatcher, RecursiveMode, Watcher};
 use rusqlite::{params, Connection};
 use serde::Serialize;
-use std::{fs, path::{Path, PathBuf}, sync::{Arc, Mutex}, time::Duration};
+use serde_json::Value;
+use std::{fs, io::Cursor, path::{Path, PathBuf}, sync::{Arc, Mutex}, time::Duration};
 use tauri::{Emitter, Manager, State};
+use zip::ZipArchive;
 
 #[derive(Clone, Serialize)]
 struct DayStat { day: String, words: u64, pages: u64 }
@@ -59,6 +61,78 @@ fn count_text(s:&str)->(u64,u64,u64){
     let sentences=s.chars().filter(|c|matches!(c,'.'|'!'|'?'|'…')).count() as u64;
     (words,sentences,s.chars().count() as u64)
 }
+
+// WriterSolo stores WDZ projects as ZIP files containing script.json. Text is
+// represented by timestamped insert/delete operations in each branch's data/*/.c records.
+fn utf16_to_byte(s:&str, units:usize)->usize {
+    if units==0{return 0}
+    let mut used=0usize;
+    for (idx,ch) in s.char_indices() {
+        let n=ch.len_utf16();
+        if used+n>units{return idx}
+        used+=n;
+        if used==units{return idx+ch.len_utf8()}
+    }
+    s.len()
+}
+fn apply_insert(s:&mut String, pos:usize, value:&str) {
+    let idx=utf16_to_byte(s,pos.min(s.encode_utf16().count()));
+    s.insert_str(idx,value);
+}
+fn apply_delete(s:&mut String, pos:usize, count:usize) {
+    let total=s.encode_utf16().count();
+    let start_units=pos.min(total);
+    let end_units=start_units.saturating_add(count).min(total);
+    let start=utf16_to_byte(s,start_units);
+    let end=utf16_to_byte(s,end_units);
+    if start<=end { s.replace_range(start..end,""); }
+}
+fn parse_wdz(bytes:&[u8])->Result<(u64,String),String>{
+    let mut archive=ZipArchive::new(Cursor::new(bytes)).map_err(|e|format!("WDZ inválido ou não reconhecido: {e}"))?;
+    let mut file=archive.by_name("script.json").map_err(|_|"O WDZ não contém script.json.".to_string())?;
+    let mut raw=String::new();
+    std::io::Read::read_to_string(&mut file,&mut raw).map_err(|e|format!("Não foi possível ler script.json: {e}"))?;
+    let root:Value=serde_json::from_str(&raw).map_err(|e|format!("script.json inválido: {e}"))?;
+    let branch_id=root.pointer("/extras/active_branch_id").and_then(Value::as_str).unwrap_or("-");
+    let branch=root.pointer(&format!("/b/{}",branch_id.replace('~',"~0").replace('/',"~1")))
+        .or_else(||root.pointer("/b/-")).ok_or("Não foi possível localizar o ramo principal do projeto WDZ.")?;
+    let pages=branch.pointer("/details/stats/num_pages").and_then(Value::as_u64).unwrap_or(0);
+    let nodes=branch.get("h").and_then(Value::as_object).ok_or("Estrutura de dados do WDZ não reconhecida.")?;
+    let mut by_line:std::collections::HashMap<String,Vec<(i64,Value)>>=std::collections::HashMap::new();
+    for node in nodes.values(){
+        let Some(path)=node.get("l").and_then(Value::as_str) else{continue};
+        if !path.starts_with("data/") || !path.contains("/.c/"){continue}
+        let Some(line_id)=path.strip_prefix("data/").and_then(|s|s.split('/').next()) else{continue};
+        let Some(encoded)=node.get("v").and_then(Value::as_str) else{continue};
+        let Ok(event)=serde_json::from_str::<Value>(encoded) else{continue};
+        let ts=event.get(2).and_then(Value::as_i64).or_else(||node.get("t").and_then(Value::as_i64)).unwrap_or(0);
+        by_line.entry(line_id.to_string()).or_default().push((ts,event));
+    }
+    let mut text=String::new();
+    for (_line,mut events) in by_line {
+        events.sort_by_key(|(ts,_)|*ts);
+        let mut line=String::new();
+        for (_ts,event) in events {
+            let Some(ops)=event.get(1).and_then(Value::as_array) else{continue};
+            for op in ops {
+                let Some(pair)=op.as_array() else{continue};
+                if pair.len()<2{continue}
+                let Some(kind)=pair[0].as_str() else{continue};
+                let Some(args)=pair[1].as_array() else{continue};
+                if args.len()<4{continue}
+                let pos=args[2].as_u64().unwrap_or(0) as usize;
+                match kind {
+                    "i" => if let Some(value)=args[3].as_str(){apply_insert(&mut line,pos,value)},
+                    "d" => {let count=args[3].as_u64().or_else(||args[3].as_i64().map(|n|n.max(0) as u64)).unwrap_or(0) as usize;apply_delete(&mut line,pos,count)},
+                    _ => {}
+                }
+            }
+        }
+        if !line.trim().is_empty(){text.push_str(&line);text.push('\n');}
+    }
+    if text.trim().is_empty(){return Err("O WDZ foi aberto, mas não foi possível reconstruir o texto do ramo principal.".into())}
+    Ok((pages,text))
+}
 fn scan(path:&Path)->Result<(u64,u64,u64,u64,String,bool,String),String>{
     let ext=path.extension().and_then(|x|x.to_str()).unwrap_or("").to_ascii_lowercase();
     if ext=="pdf" {
@@ -69,7 +143,10 @@ fn scan(path:&Path)->Result<(u64,u64,u64,u64,String,bool,String),String>{
         let pages=raw.matches("/Type /Page ").count().max(raw.matches("/Type/Page/").count()) as u64;
         Ok((pages,words,sentences,chars,"PDF".into(),true,String::new()))
     } else if ext=="wdz" {
-        Ok((0,0,0,0,"WDZ".into(),false,"Arquivo detectado. O leitor WDZ ainda precisa ser implementado e validado.".into()))
+        let bytes=fs::read(path).map_err(|e|format!("Não foi possível abrir o WDZ: {e}"))?;
+        let (pages,text)=parse_wdz(&bytes)?;
+        let (words,sentences,chars)=count_text(&text);
+        Ok((pages,words,sentences,chars,"WDZ · WriterSolo".into(),true,String::new()))
     } else { Err("Formato não suportado. Selecione PDF ou WDZ.".into()) }
 }
 fn make_snapshot(path:&Path, prev:Option<&Snapshot>, c:&Connection)->Result<Snapshot,String>{

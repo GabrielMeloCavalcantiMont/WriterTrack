@@ -22,20 +22,7 @@ fn db(state:&ProjectData)->Result<Connection,String>{
  CREATE TABLE IF NOT EXISTS projects(id INTEGER PRIMARY KEY,title TEXT NOT NULL,category TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'active',description TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS project_files(id INTEGER PRIMARY KEY,project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,name TEXT NOT NULL,path TEXT NOT NULL,extension TEXT NOT NULL,size_bytes INTEGER NOT NULL DEFAULT 0,added_at TEXT NOT NULL,UNIQUE(project_id,path));
  CREATE TABLE IF NOT EXISTS writing_sessions(id INTEGER PRIMARY KEY,project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,started_at TEXT NOT NULL,duration_seconds INTEGER NOT NULL,words_written INTEGER NOT NULL DEFAULT 0,pages_written INTEGER NOT NULL DEFAULT 0);").map_err(|e|e.to_string())?;
- let count:i64=c.query_row("SELECT COUNT(*) FROM projects",[],|r|r.get(0)).map_err(|e|e.to_string())?;
- if count==0 {
-  let now=Local::now().to_rfc3339();
-  let seeds=[
-   ("O Bairro do Limoeiro Azul","Livro","active","Romance semificcional sobre Alexandre, Laje Bela e as amizades da infância e adolescência."),
-   ("Penumbra RPG","RPG / universo","active","Sistema de RPG investigativo e universo sobrenatural, com bestiário, alquimia, Umbra e suas facções."),
-   ("Luar Sangrento","Campanha de RPG","active","Uma história Penumbra RPG ambientada em Topo de Laje, Ceará, em 1922."),
-   ("Ordem dos Cangaceiros","Universo / roteiro","active","Projeto sobrenatural inspirado no sertão nordestino, cangaço, botijas e caçadores."),
-   ("Slimon Capture","Jogo Roblox","active","Jogo de coleta de criaturas Slimons, ferramentas de captura, biomas e progressão."),
-   ("MoveFIT","Marca / projeto digital","paused","Identidade visual, mascote e materiais digitais da MoveFIT."),
-   ("As 3 Incursões","Projeto de jogo / registro","completed","Crônicas das missões do grupo em Astroneer: Desolo, Calidor e Glacio.")
-  ];
-  for (title,category,status,description) in seeds { c.execute("INSERT INTO projects(title,category,status,description,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?5)",params![title,category,status,description,now]).map_err(|e|e.to_string())?; }
- }
+
  Ok(c)
 }
 fn files_for(c:&Connection,pid:i64)->Result<Vec<ProjectFile>,String>{
@@ -74,10 +61,10 @@ pub fn attach_project_file(project_id:i64,state:State<'_,ProjectData>)->Result<O
  if project_id<=0{return Err("Projeto inválido.".into())}
  let c=db(&state)?; let exists:i64=c.query_row("SELECT COUNT(*) FROM projects WHERE id=?1",[project_id],|r|r.get(0)).map_err(|e|e.to_string())?;
  if exists==0{return Err("Projeto não encontrado.".into())}
- let Some(path)=rfd::FileDialog::new().pick_file() else{return Ok(None)};
+ let Some(path)=rfd::FileDialog::new().add_filter("Manuscritos PDF ou WriterSolo", &["pdf","wdz"]).pick_file() else{return Ok(None)};
  let meta=std::fs::metadata(&path).map_err(|e|e.to_string())?;
  let name=path.file_name().and_then(|s|s.to_str()).unwrap_or("Arquivo").to_string();
- let ext=path.extension().and_then(|s|s.to_str()).unwrap_or("").to_ascii_lowercase();
+ let ext=path.extension().and_then(|s|s.to_str()).unwrap_or("").to_ascii_lowercase();\n if !["pdf","wdz"].contains(&ext.as_str()){return Err("A biblioteca aceita somente arquivos PDF e WDZ.".into())}
  c.execute("INSERT OR IGNORE INTO project_files(project_id,name,path,extension,size_bytes,added_at) VALUES(?1,?2,?3,?4,?5,?6)",params![project_id,name,path.to_string_lossy(),ext,meta.len().min(i64::MAX as u64) as i64,Local::now().to_rfc3339()]).map_err(|e|e.to_string())?;
  c.execute("UPDATE projects SET updated_at=?1 WHERE id=?2",params![Local::now().to_rfc3339(),project_id]).map_err(|e|e.to_string())?;
  Ok(Some(name))

@@ -7,10 +7,13 @@ use tauri::{AppHandle, Manager, State};
 pub struct ProjectData { pub db_path: PathBuf }
 
 #[derive(Serialize)]
+#[serde(rename_all="camelCase")]
 pub struct ProjectFile { id:i64, name:String, path:String, extension:String, size_bytes:u64, added_at:String }
 #[derive(Serialize)]
+#[serde(rename_all="camelCase")]
 pub struct Project { id:i64, title:String, category:String, status:String, description:String, created_at:String, updated_at:String, files:Vec<ProjectFile> }
 #[derive(Serialize)]
+#[serde(rename_all="camelCase")]
 pub struct WritingSession { id:i64, project_id:Option<i64>, project_title:String, started_at:String, duration_seconds:u64, words_written:u64, pages_written:u64 }
 
 fn db(state:&ProjectData)->Result<Connection,String>{

@@ -15,7 +15,7 @@ struct DayStat { day: String, words: u64, pages: u64 }
 #[serde(rename_all="camelCase")]
 struct Snapshot {
     path: String, pages: u64, words: u64, sentences: u64, characters: u64,
-    format: String, supported: bool, message: String, timestamp: String,
+    format: String, supported: bool, message: String, timestamp: String, document_text: String,
     delta_words: u64, delta_pages: u64, history: Vec<DayStat>,
 }
 #[derive(Serialize)]
@@ -139,7 +139,7 @@ fn parse_wdz(bytes:&[u8])->Result<(u64,String),String>{
     if text.trim().is_empty(){return Err("O WDZ foi aberto, mas não foi possível reconstruir o texto do ramo principal.".into())}
     Ok((pages,text))
 }
-fn scan(path:&Path)->Result<(u64,u64,u64,u64,String,bool,String),String>{
+fn scan(path:&Path)->Result<(u64,u64,u64,u64,String,bool,String,String),String>{
     let ext=path.extension().and_then(|x|x.to_str()).unwrap_or("").to_ascii_lowercase();
     if ext=="pdf" {
         let meta=fs::metadata(path).map_err(|e|e.to_string())?;
@@ -149,14 +149,14 @@ fn scan(path:&Path)->Result<(u64,u64,u64,u64,String,bool,String),String>{
         let (words,sentences,chars)=count_text(&text);
         let raw=String::from_utf8_lossy(&bytes);
         let pages=raw.matches("/Type /Page ").count().max(raw.matches("/Type/Page/").count()) as u64;
-        Ok((pages,words,sentences,chars,"PDF".into(),true,String::new()))
+        Ok((pages,words,sentences,chars,"PDF".into(),true,String::new(),text))
     } else if ext=="wdz" {
         let meta=fs::metadata(path).map_err(|e|e.to_string())?;
         if meta.len()>128*1024*1024{return Err("O WDZ excede o limite de leitura de 128 MB.".into())}
         let bytes=fs::read(path).map_err(|e|format!("Não foi possível abrir o WDZ: {e}"))?;
         let (pages,text)=parse_wdz(&bytes)?;
         let (words,sentences,chars)=count_text(&text);
-        Ok((pages,words,sentences,chars,"WDZ · WriterSolo".into(),true,String::new()))
+        Ok((pages,words,sentences,chars,"WDZ · WriterSolo".into(),true,String::new(),text))
     } else { Err("Formato não suportado. Selecione PDF ou WDZ.".into()) }
 }
 fn make_snapshot(path:&Path, prev:Option<&Snapshot>, c:&Connection)->Result<Snapshot,String>{
@@ -166,7 +166,7 @@ fn make_snapshot(path:&Path, prev:Option<&Snapshot>, c:&Connection)->Result<Snap
     let delta_pages=if same {pages.saturating_sub(prev.unwrap().pages)} else {0};
     add_daily(c,delta_words,delta_pages)?;
     Ok(Snapshot{path:path.to_string_lossy().to_string(),pages,words,sentences,characters,format,supported,message,
-      timestamp:Local::now().to_rfc3339(),delta_words,delta_pages,history:history(c)?})
+      timestamp:Local::now().to_rfc3339(),delta_words,delta_pages,history:history(c)?,document_text})
 }
 fn emit_error(app:&tauri::AppHandle,msg:String){let _=app.emit("app-error",msg);}
 fn update_file(app:&tauri::AppHandle,state:&AppData){

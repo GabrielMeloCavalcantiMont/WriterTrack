@@ -134,8 +134,7 @@ fn parse_wdz(bytes:&[u8])->Result<(u64,String),String>{
                 }
             }
         }
-        if !line.trim().is_empty(){text.push_str(&line);text.push('
-');}
+        if !line.trim().is_empty(){text.push_str(&line);text.push('\\n');}
     }
     if text.trim().is_empty(){return Err("O WDZ foi aberto, mas não foi possível reconstruir o texto do ramo principal.".into())}
     Ok((pages,text))

@@ -5,7 +5,7 @@ on:
     branches: [main, 'feature/**']
     tags: ['v*']
 permissions:
-  contents: read
+  contents: write
 
 # Evita builds duplicados quando vários commits chegam em sequência.
 concurrency:
@@ -70,12 +70,61 @@ jobs:
           $stream = [System.IO.File]::Create((Join-Path $dir "icon.ico"))
           $icon.Save($stream); $stream.Dispose(); $icon.Dispose()
           $g.Dispose(); $bmp.Dispose(); $bg.Dispose(); $round.Dispose(); $edge.Dispose(); $navy.Dispose(); $ivory.Dispose(); $pagePen.Dispose(); $linePen.Dispose(); $cyan.Dispose(); $medal.Dispose(); $medalEdge.Dispose(); $aqua.Dispose(); $check.Dispose()
+      - name: Configure signed updater artifacts
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          WRITERTRACK_UPDATER_PUBLIC_KEY: ${{ vars.WRITERTRACK_UPDATER_PUBLIC_KEY }}
+        run: |
+          $configPath = "WriterTrack-Rust/src-tauri/tauri.conf.json"
+          $config = Get-Content $configPath -Raw | ConvertFrom-Json
+          if ($env:TAURI_SIGNING_PRIVATE_KEY -and $env:WRITERTRACK_UPDATER_PUBLIC_KEY) {
+            $config.plugins.updater.pubkey = $env:WRITERTRACK_UPDATER_PUBLIC_KEY
+            $config.bundle | Add-Member -NotePropertyName createUpdaterArtifacts -NotePropertyValue $true -Force
+            "WRITERTRACK_UPDATER_PUBLIC_KEY=$env:WRITERTRACK_UPDATER_PUBLIC_KEY" >> $env:GITHUB_ENV
+            "UPDATER_SIGNING_READY=true" >> $env:GITHUB_ENV
+            Write-Host "Signed updater artifacts enabled."
+          } else {
+            $config.bundle | Add-Member -NotePropertyName createUpdaterArtifacts -NotePropertyValue $false -Force
+            "UPDATER_SIGNING_READY=false" >> $env:GITHUB_ENV
+            Write-Warning "Updater signing secrets are not configured; building installer without in-app update artifacts."
+          }
+          $config | ConvertTo-Json -Depth 100 | Set-Content $configPath
       - name: Build NSIS installer
         working-directory: WriterTrack-Rust/src-tauri
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          WRITERTRACK_UPDATER_PUBLIC_KEY: ${{ vars.WRITERTRACK_UPDATER_PUBLIC_KEY }}
         run: cargo tauri build --target x86_64-pc-windows-msvc
+      - name: Create updater manifest
+        if: startsWith(github.ref, 'refs/tags/v') && env.UPDATER_SIGNING_READY == 'true'
+        shell: pwsh
+        run: |
+          $bundle = "WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis"
+          $archive = Get-ChildItem $bundle -Filter "*.nsis.zip" | Select-Object -First 1
+          if (-not $archive) { throw "Signed NSIS updater archive was not generated." }
+          $signature = Get-Content "$($archive.FullName).sig" -Raw
+          $version = (Get-Content "WriterTrack-Rust/src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json).version
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME/$($archive.Name)"
+          $manifest = @{ version=$version; notes="Atualização do WriterTrack $version"; pub_date=(Get-Date).ToUniversalTime().ToString("o"); platforms=@{ "windows-x86_64"=@{ signature=$signature.Trim(); url=$url } } } | ConvertTo-Json -Depth 8
+          Set-Content "latest.json" $manifest
+      - name: Publish signed updater release
+        if: startsWith(github.ref, 'refs/tags/v') && env.UPDATER_SIGNING_READY == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.nsis.zip
+            WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.nsis.zip.sig
+            latest.json
+          generate_release_notes: true
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
           name: WriterTrack-Windows-Installer
-          path: WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+          path: |
+            WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+            WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.nsis.zip
+            WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.nsis.zip.sig
           if-no-files-found: error

@@ -9,14 +9,17 @@ use zip::ZipArchive;
 mod projects;
 
 #[derive(Clone, Serialize)]
+#[serde(rename_all="camelCase")]
 struct DayStat { day: String, words: u64, pages: u64 }
 #[derive(Clone, Serialize)]
+#[serde(rename_all="camelCase")]
 struct Snapshot {
     path: String, pages: u64, words: u64, sentences: u64, characters: u64,
     format: String, supported: bool, message: String, timestamp: String,
     delta_words: u64, delta_pages: u64, history: Vec<DayStat>,
 }
 #[derive(Serialize)]
+#[serde(rename_all="camelCase")]
 struct AppStateView {
     daily_goal: u64, file_path: Option<String>, snapshot: Option<Snapshot>, history: Vec<DayStat>,
 }

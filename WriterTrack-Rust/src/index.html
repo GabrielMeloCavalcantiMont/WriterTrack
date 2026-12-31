@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WriterTrack</title><link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar">
+    <div class="brand"><div class="brand-mark">W</div><div><b>WriterTrack</b><small>DESKTOP EDITION</small></div></div>
+    <div class="side-label">ESPAÇO DE TRABALHO</div>
+    <div class="nav active"><span>▦</span> Visão geral</div>
+    <div class="nav"><span>◷</span> Sessão de escrita</div>
+    <div class="nav"><span>▤</span> Histórico</div>
+    <div class="nav"><span>⚙</span> Configurações</div>
+    <div class="sidebar-bottom"><div class="status-dot"></div><span>Monitor local</span><b>ATIVO</b></div>
+  </aside>
+  <main class="main">
+    <header><div><div class="eyebrow">SEU ESTÚDIO DE ESCRITA</div><h1>Visão geral</h1><p>Acompanhe o progresso do seu manuscrito, uma página de cada vez.</p></div><button id="selectFile" class="primary">＋ Conectar manuscrito</button></header>
+    <section class="filebar"><div class="file-icon">▤</div><div class="file-meta"><b id="fileName">Nenhum manuscrito conectado</b><span id="fileStatus">Conecte um PDF ou arquivo WDZ para começar.</span></div><button id="refresh" class="quiet">↻ Atualizar</button></section>
+    <section class="stats-grid">
+      <article class="stat-card"><div class="stat-top"><span>PÁGINAS</span><span class="stat-icon">▤</span></div><strong id="pages">—</strong><small>no documento atual</small></article>
+      <article class="stat-card"><div class="stat-top"><span>PALAVRAS</span><span class="stat-icon">Aa</span></div><strong id="words">—</strong><small>total identificado</small></article>
+      <article class="stat-card"><div class="stat-top"><span>FRASES</span><span class="stat-icon">¶</span></div><strong id="sentences">—</strong><small>estimativa por pontuação</small></article>
+      <article class="stat-card"><div class="stat-top"><span>TEMPO DE ESCRITA</span><span class="stat-icon">◷</span></div><strong id="time">00:00</strong><small id="timerStatus">cronômetro pausado</small><div class="timer-actions"><button id="startTimer" class="text-button">Iniciar sessão</button><button id="pauseTimer" class="text-button" disabled>Pausar</button><button id="resetTimer" class="text-button">Zerar</button></div></article>
+    </section>
+    <section class="content-grid">
+      <article class="panel goal-panel"><div class="panel-heading"><div><div class="eyebrow">CONSISTÊNCIA</div><h2>Meta diária</h2></div><span class="pill">HOJE</span></div>
+        <div class="goal-number"><strong id="todayPages">0</strong><span> / <b id="goalLabel">2</b> páginas</span></div>
+        <div class="progress"><div id="progressFill"></div></div><div class="goal-foot"><span id="goalMessage">Defina uma meta e comece a escrever.</span><button id="editGoal" class="text-button">Editar meta</button></div>
+      </article>
+      <article class="panel"><div class="panel-heading"><div><div class="eyebrow">ATIVIDADE</div><h2>Últimos 7 dias</h2></div></div><div id="weekChart" class="week-chart"></div></article>
+    </section>
+    <section class="panel insight"><div class="insight-symbol">✦</div><div><b>Seu progresso, sem distrações.</b><p>O WriterTrack observa o arquivo conectado e registra diferenças entre versões. A leitura de PDF está disponível. O suporte ao formato WDZ está em validação.</p></div></section>
+    <footer><span>WRITERTRACK 0.3.0 · DADOS ARMAZENADOS LOCALMENTE</span><span id="lastUpdated">Aguardando manuscrito</span></footer>
+  </main>
+</div>
+<div id="toast" class="toast"></div>
+<script src="renderer.js"></script>
+</body></html>

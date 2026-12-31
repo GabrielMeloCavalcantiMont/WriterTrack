@@ -185,7 +185,13 @@ fn start_watch(app:&tauri::AppHandle,state:&AppData,path:PathBuf)->Result<(),Str
     let ah=app.clone(); let sh=state.inner.clone();
     let mut watcher=RecommendedWatcher::new(move |res:Result<Event,notify::Error>|{
         let Ok(event)=res else{return};
-        let changed=event.paths.iter().any(|p|p.canonicalize().unwrap_or_else(|_|p.clone())==target);
+        // Editors may save by writing a temporary file and renaming it over
+        // the original. Match the target path and its filename so atomic saves
+        // are detected even when the event path cannot be canonicalized yet.
+        let changed=event.paths.iter().any(|p|{
+            p.canonicalize().unwrap_or_else(|_|p.clone())==target
+                || p.file_name().is_some() && p.file_name()==target.file_name()
+        });
         if changed {
             std::thread::sleep(Duration::from_millis(450));
             update_file(&ah,&AppData{inner:sh.clone()});

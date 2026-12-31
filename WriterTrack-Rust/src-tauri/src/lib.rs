@@ -104,7 +104,7 @@ fn parse_wdz(bytes:&[u8])->Result<(u64,String),String>{
         .or_else(||root.pointer("/b/-")).ok_or("Não foi possível localizar o ramo principal do projeto WDZ.")?;
     let pages=branch.pointer("/details/stats/num_pages").and_then(Value::as_u64).unwrap_or(0);
     let nodes=branch.get("h").and_then(Value::as_object).ok_or("Estrutura de dados do WDZ não reconhecida.")?;
-    let mut by_line:std::collections::HashMap<String,Vec<(i64,Value)>>=std::collections::HashMap::new();
+    let mut by_line:std::collections::BTreeMap<String,Vec<(i64,Value)>>=std::collections::BTreeMap::new();
     for node in nodes.values(){
         let Some(path)=node.get("l").and_then(Value::as_str) else{continue};
         if !path.starts_with("data/") || !path.contains("/.c/"){continue}

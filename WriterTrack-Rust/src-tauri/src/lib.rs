@@ -5,7 +5,8 @@ use serde::Serialize;
 use serde_json::Value;
 use std::{fs, io::Cursor, path::{Path, PathBuf}, sync::{Arc, Mutex}, time::Duration};
 use tauri::{Emitter, Manager, State};
-use zip::ZipArchive;\nmod projects;
+use zip::ZipArchive;
+mod projects;
 
 #[derive(Clone, Serialize)]
 struct DayStat { day: String, words: u64, pages: u64 }
@@ -26,7 +27,8 @@ struct Inner {
 struct AppData { inner: Arc<Mutex<Inner>> }
 
 fn db_connect(path: &Path) -> Result<Connection, String> {
-    let conn = Connection::open(path).map_err(|e| e.to_string())?;\n    conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000;").map_err(|e|e.to_string())?;
+    let conn = Connection::open(path).map_err(|e| e.to_string())?;
+    conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000;").map_err(|e|e.to_string())?;
     conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
       CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS daily_stats(day TEXT PRIMARY KEY,words INTEGER NOT NULL DEFAULT 0,pages INTEGER NOT NULL DEFAULT 0);")
@@ -90,7 +92,8 @@ fn apply_delete(s:&mut String, pos:usize, count:usize) {
 fn parse_wdz(bytes:&[u8])->Result<(u64,String),String>{
     let mut archive=ZipArchive::new(Cursor::new(bytes)).map_err(|e|format!("WDZ inválido ou não reconhecido: {e}"))?;
     let mut file=archive.by_name("script.json").map_err(|_|"O WDZ não contém script.json.".to_string())?;
-    if file.size()>64*1024*1024{return Err("O conteúdo interno do WDZ excede o limite seguro de 64 MB.".into())}\n    let mut raw=String::new();
+    if file.size()>64*1024*1024{return Err("O conteúdo interno do WDZ excede o limite seguro de 64 MB.".into())}
+    let mut raw=String::new();
     std::io::Read::read_to_string(&mut file,&mut raw).map_err(|e|format!("Não foi possível ler script.json: {e}"))?;
     let root:Value=serde_json::from_str(&raw).map_err(|e|format!("script.json inválido: {e}"))?;
     let branch_id=root.pointer("/extras/active_branch_id").and_then(Value::as_str).unwrap_or("-");
@@ -128,7 +131,8 @@ fn parse_wdz(bytes:&[u8])->Result<(u64,String),String>{
                 }
             }
         }
-        if !line.trim().is_empty(){text.push_str(&line);text.push('\n');}
+        if !line.trim().is_empty(){text.push_str(&line);text.push('
+');}
     }
     if text.trim().is_empty(){return Err("O WDZ foi aberto, mas não foi possível reconstruir o texto do ramo principal.".into())}
     Ok((pages,text))
@@ -136,14 +140,18 @@ fn parse_wdz(bytes:&[u8])->Result<(u64,String),String>{
 fn scan(path:&Path)->Result<(u64,u64,u64,u64,String,bool,String),String>{
     let ext=path.extension().and_then(|x|x.to_str()).unwrap_or("").to_ascii_lowercase();
     if ext=="pdf" {
-        let meta=fs::metadata(path).map_err(|e|e.to_string())?;\n        if meta.len()>128*1024*1024{return Err("O PDF excede o limite de leitura de 128 MB.".into())}\n        let bytes=fs::read(path).map_err(|e|e.to_string())?;
+        let meta=fs::metadata(path).map_err(|e|e.to_string())?;
+        if meta.len()>128*1024*1024{return Err("O PDF excede o limite de leitura de 128 MB.".into())}
+        let bytes=fs::read(path).map_err(|e|e.to_string())?;
         let text=pdf_extract::extract_text_from_mem(&bytes).map_err(|e|format!("Não foi possível ler o PDF: {e}"))?;
         let (words,sentences,chars)=count_text(&text);
         let raw=String::from_utf8_lossy(&bytes);
         let pages=raw.matches("/Type /Page ").count().max(raw.matches("/Type/Page/").count()) as u64;
         Ok((pages,words,sentences,chars,"PDF".into(),true,String::new()))
     } else if ext=="wdz" {
-        let meta=fs::metadata(path).map_err(|e|e.to_string())?;\n        if meta.len()>128*1024*1024{return Err("O WDZ excede o limite de leitura de 128 MB.".into())}\n        let bytes=fs::read(path).map_err(|e|format!("Não foi possível abrir o WDZ: {e}"))?;
+        let meta=fs::metadata(path).map_err(|e|e.to_string())?;
+        if meta.len()>128*1024*1024{return Err("O WDZ excede o limite de leitura de 128 MB.".into())}
+        let bytes=fs::read(path).map_err(|e|format!("Não foi possível abrir o WDZ: {e}"))?;
         let (pages,text)=parse_wdz(&bytes)?;
         let (words,sentences,chars)=count_text(&text);
         Ok((pages,words,sentences,chars,"WDZ · WriterSolo".into(),true,String::new()))
@@ -222,7 +230,8 @@ pub fn run(){
         if let Some(parent)=db_path.parent(){fs::create_dir_all(parent)?;}
         let c=db_connect(&db_path).map_err(std::io::Error::other)?;
         let goal=read_goal(&c); let restored=read_file_path(&c);
-        app.manage(AppData{inner:Arc::new(Mutex::new(Inner{db_path:db_path.clone(),file_path:restored.clone(),last_snapshot:None,watcher:None,daily_goal:goal}))});\n        app.manage(projects::ProjectData{db_path});
+        app.manage(AppData{inner:Arc::new(Mutex::new(Inner{db_path:db_path.clone(),file_path:restored.clone(),last_snapshot:None,watcher:None,daily_goal:goal}))});
+        app.manage(projects::ProjectData{db_path});
         if let Some(path)=restored {
             let handle=app.handle().clone(); let state=app.state::<AppData>();
             start_watch(&handle,&state,path)?; update_file(&handle,&state);

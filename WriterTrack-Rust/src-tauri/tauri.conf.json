@@ -21,7 +21,6 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
-    "shortDescription": "Acompanhe sua produtividade de escrita",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/256x256.png", "icons/icon.ico"]
+    "shortDescription": "Acompanhe sua produtividade de escrita"
   }
 }

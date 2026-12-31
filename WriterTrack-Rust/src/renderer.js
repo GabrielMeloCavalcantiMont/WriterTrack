@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id),invoke=(...a)=>window.__TAURI__.core.invoke(...a);
 let goal=2,snapshot=null,projects=[],sessions=[],seconds=0,timer=null,running=false,startedAt=null,activeProject=null,currentView='overview';
-const titles={overview:['Visão geral','Acompanhe o progresso dos seus manuscritos e projetos.'],library:['Biblioteca de projetos','Todos os seus livros, roteiros, universos e arquivos.'],sessions:['Sessões e histórico','Veja o tempo dedicado e a evolução da escrita.'],settings:['Configurações','Preferências e controles locais do WriterTrack.']};
+const titles={overview:['Visão geral','Acompanhe o progresso dos seus manuscritos e projetos.'],library:['Biblioteca de projetos','Todos os seus livros, roteiros, universos e arquivos.'],sessions:['Sessões e histórico','Veja o tempo dedicado e a evolução da escrita.'],settings:['Configurações','Preferências e controles locais do WriterTrack.'],updates:['Atualizações','Mantenha o WriterTrack atualizado sem reinstalar manualmente.']};
 function toast(s){const t=$('toast');t.textContent=s;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2800)}
 function dateKey(d=new Date()){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
 function fmt(n){return Number(n||0).toLocaleString('pt-BR')}
@@ -24,3 +24,5 @@ async function loadSessions(){try{sessions=await invoke('list_sessions');const b
 $('saveSettings').onclick=async()=>{const n=Number($('goalInput').value);if(!Number.isInteger(n)||n<1||n>100){toast('Defina uma meta de 1 a 100 páginas.');return}try{goal=await invoke('set_goal',{goal:n});renderGoal(snapshot?.history||[]);toast('Configurações salvas.')}catch(e){toast(String(e))}};
 $('editGoal').onclick=()=>showView('settings');
 (async()=>{try{await window.__TAURI__.event.listen('file-update',e=>render(e.payload));await window.__TAURI__.event.listen('app-error',e=>toast(String(e.payload)));const state=await invoke('get_state');goal=state.dailyGoal||2;renderGoal(state.history||[]);renderWeek(state.history||[]);if(state.snapshot)render(state.snapshot);else if(state.filePath)$('fileName').textContent=state.filePath.split(/[\\/]/).pop();$('goalInput').value=goal;await loadProjects()}catch(e){toast('Falha ao iniciar: '+String(e))}})();
+
+$('checkUpdates').onclick=async()=>{ $('updateStatus').textContent='A verificação automática será ativada após configurar a assinatura e o canal oficial de distribuição.'; toast('Canal de atualizações ainda em configuração.'); };

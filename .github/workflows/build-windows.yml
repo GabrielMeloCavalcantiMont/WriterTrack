@@ -27,7 +27,6 @@ jobs:
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Drawing
-          Add-Type -AssemblyName System.Drawing.Drawing2D
           $dir = "WriterTrack-Rust/src-tauri/icons"
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
           $bmp = New-Object System.Drawing.Bitmap 256,256

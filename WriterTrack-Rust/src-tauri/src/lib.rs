@@ -240,7 +240,7 @@ pub fn run(){
         }
         Ok(())
       })
-      .invoke_handler(tauri::generate_handler![get_state,choose_file,set_goal,refresh,projects::list_projects,projects::create_project,projects::update_project,projects::delete_project,projects::attach_project_file,projects::remove_project_file,projects::open_project_file,projects::save_session,projects::list_sessions])
+      .invoke_handler(tauri::generate_handler![get_state,choose_file,set_goal,refresh,set_active_project_file,projects::list_projects,projects::create_project,projects::update_project,projects::delete_project,projects::attach_project_file,projects::remove_project_file,projects::open_project_file,projects::save_session,projects::list_sessions])
       .on_window_event(|window,event|{
         if let tauri::WindowEvent::CloseRequested{api,..}=event {
             api.prevent_close();

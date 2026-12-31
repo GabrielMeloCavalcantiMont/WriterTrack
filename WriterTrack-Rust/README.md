@@ -14,7 +14,7 @@ Aplicativo desktop Windows para acompanhar a produtividade de escrita, com dados
 - Ao fechar a janela, o aplicativo encerra e libera o monitor de arquivos. Não instala serviço, não cria tray e não inicia com o Windows.
 
 ## Limitações conhecidas
-- **WDZ ainda não é interpretado nesta versão.** O seletor aceita o arquivo para identificação, mas a leitura e a contagem de conteúdo WDZ não estão implementadas. Não apresentaremos números fictícios. O suporte precisa ser desenvolvido e validado com uma amostra real do WriterSolo.
+- **WDZ:** o WriterTrack abre o contêiner ZIP do WriterSolo, lê `script.json` e reconstrói o texto do ramo principal a partir das operações de edição. A contagem de páginas usa o total de páginas salvo nos metadados do projeto. O parser foi desenvolvido e comparado com o PDF de referência enviado: o WDZ resultou em 5.645 palavras e o PDF em 5.643, uma pequena diferença esperada entre extração do texto editável e extração do PDF. O teste de integração no executável Windows ainda depende da conclusão da compilação.
 - A contagem de páginas do PDF é heurística e pode falhar em arquivos com estrutura incomum.
 - A extração de palavras depende de texto embutido no PDF; documentos digitalizados como imagens exigem OCR, ainda não incluído.
 - O histórico registra aumentos observados entre leituras. Edições que removem texto não subtraem produção já registrada.

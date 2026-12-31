@@ -5,8 +5,13 @@ use serde::Serialize;
 use serde_json::Value;
 use std::{fs, io::Cursor, path::{Path, PathBuf}, sync::{Arc, Mutex}, time::Duration};
 use tauri::{Emitter, Manager, State};
+use tauri_plugin_updater::UpdaterExt;
 use zip::ZipArchive;
 mod projects;
+
+#[derive(Serialize)]
+#[serde(rename_all="camelCase")]
+struct UpdateInfo { version: String, notes: String, date: Option<String> }
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all="camelCase")]
@@ -201,6 +206,30 @@ fn start_watch(app:&tauri::AppHandle,state:&AppData,path:PathBuf)->Result<(),Str
     state.inner.lock().map_err(|e|e.to_string())?.watcher=Some(watcher);
     Ok(())
 }
+
+#[tauri::command]
+async fn check_for_update(app: tauri::AppHandle) -> Result<Option<UpdateInfo>, String> {
+    let public_key = option_env!("WRITERTRACK_UPDATER_PUBLIC_KEY").unwrap_or("");
+    if public_key.trim().is_empty() {
+        return Err("O atualizador ainda aguarda a configuração da chave pública de assinatura.".into());
+    }
+    let updater = app.updater_builder().pubkey(public_key).build().map_err(|e| e.to_string())?;
+    let update = updater.check().await.map_err(|e| e.to_string())?;
+    Ok(update.map(|u| UpdateInfo { version: u.version, notes: u.body, date: u.date.map(|d| d.to_string()) }))
+}
+
+#[tauri::command]
+async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
+    let public_key = option_env!("WRITERTRACK_UPDATER_PUBLIC_KEY").unwrap_or("");
+    if public_key.trim().is_empty() {
+        return Err("O atualizador ainda aguarda a configuração da chave pública de assinatura.".into());
+    }
+    let updater = app.updater_builder().pubkey(public_key).build().map_err(|e| e.to_string())?;
+    let update = updater.check().await.map_err(|e| e.to_string())?.ok_or("Não há atualização disponível.")?;
+    update.download_and_install(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
+    app.restart();
+}
+
 #[tauri::command]
 fn get_state(state:State<'_,AppData>)->Result<AppStateView,String>{
     let inner=state.inner.lock().map_err(|e|e.to_string())?;
@@ -251,6 +280,7 @@ fn refresh(app:tauri::AppHandle,state:State<'_,AppData>)->Result<Option<Snapshot
 }
 pub fn run(){
     tauri::Builder::default()
+      .plugin(tauri_plugin_updater::Builder::new().build())
       .setup(|app|{
         let db_path=app.path().app_data_dir()?.join("writertrack.sqlite3");
         if let Some(parent)=db_path.parent(){fs::create_dir_all(parent)?;}
@@ -264,7 +294,7 @@ pub fn run(){
         }
         Ok(())
       })
-      .invoke_handler(tauri::generate_handler![get_state,choose_file,set_goal,refresh,set_active_project_file,projects::list_projects,projects::create_project,projects::update_project,projects::delete_project,projects::attach_project_file,projects::remove_project_file,projects::open_project_file,projects::save_session,projects::list_sessions])
+      .invoke_handler(tauri::generate_handler![get_state,choose_file,set_goal,refresh,set_active_project_file,check_for_update,install_update,projects::list_projects,projects::create_project,projects::update_project,projects::delete_project,projects::attach_project_file,projects::remove_project_file,projects::open_project_file,projects::save_session,projects::list_sessions])
       .on_window_event(|window,event|{
         if let tauri::WindowEvent::CloseRequested{api,..}=event {
             api.prevent_close();

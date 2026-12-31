@@ -1,0 +1,168 @@
+use chrono::Local;
+use notify::{Config, Event, RecommendedWatcher, RecursiveMode, Watcher};
+use rusqlite::{params, Connection};
+use serde::Serialize;
+use std::{fs, path::{Path, PathBuf}, sync::{Arc, Mutex}, time::Duration};
+use tauri::{Emitter, Manager, State};
+
+#[derive(Clone, Serialize)]
+struct DayStat { day: String, words: u64, pages: u64 }
+#[derive(Clone, Serialize)]
+struct Snapshot {
+    path: String, pages: u64, words: u64, sentences: u64, characters: u64,
+    format: String, supported: bool, message: String, timestamp: String,
+    delta_words: u64, delta_pages: u64, history: Vec<DayStat>,
+}
+#[derive(Serialize)]
+struct AppStateView {
+    daily_goal: u64, file_path: Option<String>, snapshot: Option<Snapshot>, history: Vec<DayStat>,
+}
+struct Inner {
+    db_path: PathBuf, file_path: Option<PathBuf>, last_snapshot: Option<Snapshot>,
+    watcher: Option<RecommendedWatcher>, daily_goal: u64,
+}
+struct AppData { inner: Arc<Mutex<Inner>> }
+
+fn db_connect(path: &Path) -> Result<Connection, String> {
+    let conn = Connection::open(path).map_err(|e| e.to_string())?;
+    conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
+      CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS daily_stats(day TEXT PRIMARY KEY,words INTEGER NOT NULL DEFAULT 0,pages INTEGER NOT NULL DEFAULT 0);")
+      .map_err(|e| e.to_string())?;
+    Ok(conn)
+}
+fn read_goal(c: &Connection) -> u64 {
+    c.query_row("SELECT value FROM settings WHERE key='daily_goal'", [], |r| r.get::<_,String>(0))
+     .ok().and_then(|s| s.parse().ok()).unwrap_or(2)
+}
+fn save_setting(c: &Connection, key: &str, value: &str) -> Result<(),String> {
+    c.execute("INSERT INTO settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",params![key,value])
+     .map_err(|e|e.to_string())?; Ok(())
+}
+fn read_file_path(c: &Connection) -> Option<PathBuf> {
+    c.query_row("SELECT value FROM settings WHERE key='file_path'",[],|r|r.get::<_,String>(0))
+     .ok().map(PathBuf::from).filter(|p|p.exists())
+}
+fn history(c: &Connection) -> Result<Vec<DayStat>,String> {
+    let mut st=c.prepare("SELECT day,words,pages FROM daily_stats ORDER BY day DESC LIMIT 90").map_err(|e|e.to_string())?;
+    let rows=st.query_map([],|r|Ok(DayStat{day:r.get(0)?,words:r.get::<_,i64>(1)? as u64,pages:r.get::<_,i64>(2)? as u64})).map_err(|e|e.to_string())?;
+    rows.map(|r|r.map_err(|e|e.to_string())).collect()
+}
+fn add_daily(c:&Connection, words:u64, pages:u64)->Result<(),String>{
+    if words==0 && pages==0{return Ok(())}
+    let day=Local::now().format("%Y-%m-%d").to_string();
+    c.execute("INSERT INTO daily_stats(day,words,pages) VALUES(?1,?2,?3) ON CONFLICT(day) DO UPDATE SET words=words+excluded.words,pages=pages+excluded.pages",
+      params![day,words as i64,pages as i64]).map_err(|e|e.to_string())?; Ok(())
+}
+fn count_text(s:&str)->(u64,u64,u64){
+    let words=s.split_whitespace().filter(|w|w.chars().any(char::is_alphanumeric)).count() as u64;
+    let sentences=s.chars().filter(|c|matches!(c,'.'|'!'|'?'|'…')).count() as u64;
+    (words,sentences,s.chars().count() as u64)
+}
+fn scan(path:&Path)->Result<(u64,u64,u64,u64,String,bool,String),String>{
+    let ext=path.extension().and_then(|x|x.to_str()).unwrap_or("").to_ascii_lowercase();
+    if ext=="pdf" {
+        let bytes=fs::read(path).map_err(|e|e.to_string())?;
+        let text=pdf_extract::extract_text_from_mem(&bytes).map_err(|e|format!("Não foi possível ler o PDF: {e}"))?;
+        let (words,sentences,chars)=count_text(&text);
+        let raw=String::from_utf8_lossy(&bytes);
+        let pages=raw.matches("/Type /Page ").count().max(raw.matches("/Type/Page/").count()) as u64;
+        Ok((pages,words,sentences,chars,"PDF".into(),true,String::new()))
+    } else if ext=="wdz" {
+        Ok((0,0,0,0,"WDZ".into(),false,"Arquivo detectado. O leitor WDZ ainda precisa ser implementado e validado.".into()))
+    } else { Err("Formato não suportado. Selecione PDF ou WDZ.".into()) }
+}
+fn make_snapshot(path:&Path, prev:Option<&Snapshot>, c:&Connection)->Result<Snapshot,String>{
+    let (pages,words,sentences,characters,format,supported,message)=scan(path)?;
+    let same=prev.map(|p|p.path==path.to_string_lossy() && p.supported && supported).unwrap_or(false);
+    let delta_words=if same {words.saturating_sub(prev.unwrap().words)} else {0};
+    let delta_pages=if same {pages.saturating_sub(prev.unwrap().pages)} else {0};
+    add_daily(c,delta_words,delta_pages)?;
+    Ok(Snapshot{path:path.to_string_lossy().to_string(),pages,words,sentences,characters,format,supported,message,
+      timestamp:Local::now().to_rfc3339(),delta_words,delta_pages,history:history(c)?})
+}
+fn emit_error(app:&tauri::AppHandle,msg:String){let _=app.emit("app-error",msg);}
+fn update_file(app:&tauri::AppHandle,state:&AppData){
+    let result=(||->Result<Snapshot,String>{
+        let mut inner=state.inner.lock().map_err(|e|e.to_string())?;
+        let path=inner.file_path.clone().ok_or("Nenhum arquivo conectado")?;
+        let c=db_connect(&inner.db_path)?;
+        let snap=make_snapshot(&path,inner.last_snapshot.as_ref(),&c)?;
+        inner.last_snapshot=Some(snap.clone()); Ok(snap)
+    })();
+    match result {Ok(s)=>{let _=app.emit("file-update",s);},Err(e)=>emit_error(app,e)}
+}
+fn start_watch(app:&tauri::AppHandle,state:&AppData,path:PathBuf)->Result<(),String>{
+    let parent=path.parent().ok_or("Pasta do manuscrito não encontrada")?.to_path_buf();
+    let target=path.canonicalize().unwrap_or(path.clone());
+    let ah=app.clone(); let sh=state.inner.clone();
+    let mut watcher=RecommendedWatcher::new(move |res:Result<Event,notify::Error>|{
+        let Ok(event)=res else{return};
+        let changed=event.paths.iter().any(|p|p.canonicalize().unwrap_or_else(|_|p.clone())==target);
+        if changed {
+            std::thread::sleep(Duration::from_millis(450));
+            update_file(&ah,&AppData{inner:sh.clone()});
+        }
+    },Config::default()).map_err(|e|e.to_string())?;
+    watcher.watch(&parent,RecursiveMode::NonRecursive).map_err(|e|e.to_string())?;
+    state.inner.lock().map_err(|e|e.to_string())?.watcher=Some(watcher);
+    Ok(())
+}
+#[tauri::command]
+fn get_state(state:State<'_,AppData>)->Result<AppStateView,String>{
+    let inner=state.inner.lock().map_err(|e|e.to_string())?;
+    let c=db_connect(&inner.db_path)?;
+    Ok(AppStateView{daily_goal:inner.daily_goal,file_path:inner.file_path.as_ref().map(|p|p.to_string_lossy().to_string()),
+      snapshot:inner.last_snapshot.clone(),history:history(&c)?})
+}
+#[tauri::command]
+fn choose_file(app:tauri::AppHandle,state:State<'_,AppData>)->Result<Option<String>,String>{
+    let picked=rfd::FileDialog::new().add_filter("Manuscrito",&["pdf","wdz"]).pick_file();
+    let Some(path)=picked else{return Ok(None)};
+    {
+        let mut inner=state.inner.lock().map_err(|e|e.to_string())?;
+        inner.watcher.take(); inner.file_path=Some(path.clone()); inner.last_snapshot=None;
+        let c=db_connect(&inner.db_path)?; save_setting(&c,"file_path",&path.to_string_lossy())?;
+    }
+    start_watch(&app,&state,path.clone())?; update_file(&app,&state);
+    Ok(Some(path.to_string_lossy().to_string()))
+}
+#[tauri::command]
+fn set_goal(goal:u64,state:State<'_,AppData>)->Result<u64,String>{
+    let goal=goal.clamp(1,100); let mut inner=state.inner.lock().map_err(|e|e.to_string())?;
+    let c=db_connect(&inner.db_path)?; save_setting(&c,"daily_goal",&goal.to_string())?;
+    inner.daily_goal=goal; Ok(goal)
+}
+#[tauri::command]
+fn refresh(app:tauri::AppHandle,state:State<'_,AppData>)->Result<Option<Snapshot>,String>{
+    update_file(&app,&state);
+    Ok(state.inner.lock().map_err(|e|e.to_string())?.last_snapshot.clone())
+}
+pub fn run(){
+    tauri::Builder::default()
+      .setup(|app|{
+        let db_path=app.path().app_data_dir()?.join("writertrack.sqlite3");
+        if let Some(parent)=db_path.parent(){fs::create_dir_all(parent)?;}
+        let c=db_connect(&db_path).map_err(std::io::Error::other)?;
+        let goal=read_goal(&c); let restored=read_file_path(&c);
+        app.manage(AppData{inner:Arc::new(Mutex::new(Inner{db_path,file_path:restored.clone(),last_snapshot:None,watcher:None,daily_goal:goal}))});
+        if let Some(path)=restored {
+            let handle=app.handle().clone(); let state=app.state::<AppData>();
+            start_watch(&handle,&state,path)?; update_file(&handle,&state);
+        }
+        Ok(())
+      })
+      .invoke_handler(tauri::generate_handler![get_state,choose_file,set_goal,refresh])
+      .on_window_event(|window,event|{
+        if let tauri::WindowEvent::CloseRequested{api,..}=event {
+            api.prevent_close();
+            let app=window.app_handle().clone();
+            if let Some(state)=app.try_state::<AppData>() {
+                if let Ok(mut inner)=state.inner.lock(){inner.watcher.take();}
+            }
+            app.exit(0);
+        }
+      })
+      .run(tauri::generate_context!())
+      .expect("erro ao executar WriterTrack");
+}

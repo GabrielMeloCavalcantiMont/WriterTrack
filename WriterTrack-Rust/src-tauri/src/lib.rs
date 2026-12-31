@@ -160,7 +160,7 @@ fn scan(path:&Path)->Result<(u64,u64,u64,u64,String,bool,String,String),String>{
     } else { Err("Formato não suportado. Selecione PDF ou WDZ.".into()) }
 }
 fn make_snapshot(path:&Path, prev:Option<&Snapshot>, c:&Connection)->Result<Snapshot,String>{
-    let (pages,words,sentences,characters,format,supported,message)=scan(path)?;
+    let (pages,words,sentences,characters,format,supported,message,document_text)=scan(path)?;
     let same=prev.map(|p|p.path==path.to_string_lossy() && p.supported && supported).unwrap_or(false);
     let delta_words=if same {words.saturating_sub(prev.unwrap().words)} else {0};
     let delta_pages=if same {pages.saturating_sub(prev.unwrap().pages)} else {0};

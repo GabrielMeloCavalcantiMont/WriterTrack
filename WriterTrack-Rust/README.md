@@ -1,4 +1,4 @@
-# WriterTrack 0.4.0 — notas técnicas
+# WriterTrack 0.4.2 — notas técnicas
 
 Aplicativo desktop Windows para organizar projetos criativos e acompanhar produtividade e revisão de manuscritos.
 
@@ -15,10 +15,10 @@ Aplicativo desktop Windows para organizar projetos criativos e acompanhar produt
 
 ## Limitações conhecidas
 - **WDZ:** o WriterTrack abre o contêiner ZIP do WriterSolo, lê `script.json` e reconstrói o texto do ramo principal a partir das operações de edição. A contagem de páginas usa o total de páginas salvo nos metadados do projeto. O parser foi comparado com um PDF de referência, mas ainda precisa de testes mais amplos no executável Windows.
-- A contagem de páginas do PDF é heurística e pode falhar em arquivos com estrutura incomum.
+- A contagem de páginas do PDF utiliza a árvore estrutural do documento, em vez de procurar marcadores no conteúdo bruto.
 - A extração de palavras depende de texto embutido no PDF; documentos digitalizados como imagens exigem OCR, ainda não incluído.
-- O histórico registra aumentos observados entre leituras. Edições que removem texto não subtraem produção já registrada.
-- O cronômetro é manual; ele não monitora teclado ou atividade em outros aplicativos.\n- A revisão online envia o texto extraído (até 19.000 caracteres por requisição na implementação inicial) à API pública do LanguageTool quando acionada pelo usuário.\n- A paginação da prévia de revisão ainda é estimada; não deve ser tratada como localização visual exata em todos os formatos.\n- A reanálise depende de o monitor detectar uma gravação do arquivo feita pelo editor externo.\n- Gráficos e revisão precisam de testes funcionais completos no executável Windows.
+- O histórico registra aumentos observados entre leituras. Edições que removem texto não subtraem produção já registrada. O histórico diário completo é consultado para calcular sequências longas.
+- O cronômetro é manual; ele não monitora teclado ou atividade em outros aplicativos.\n- A revisão online envia os primeiros 19.000 caracteres do texto extraído à API pública do LanguageTool quando acionada pelo usuário; a interface informa quando o restante não foi analisado.\n- A paginação da prévia de revisão ainda é estimada; não deve ser tratada como localização visual exata em todos os formatos.\n- A reanálise depende de o monitor detectar uma gravação do arquivo feita pelo editor externo.\n- Gráficos e revisão precisam de testes funcionais completos no executável Windows.
 
 ## Build para Windows
 O workflow em `.github/workflows/build-windows.yml` compila o instalador NSIS em um runner Windows do GitHub Actions. O usuário final não precisa instalar Rust, Cargo, Tauri CLI ou Node.js.

@@ -298,7 +298,7 @@ pub fn run(){
         }
         Ok(())
       })
-      .invoke_handler(tauri::generate_handler![get_state,choose_file,set_goal,refresh,set_active_project_file,check_for_update,install_update,projects::list_projects,projects::create_project,projects::update_project,projects::delete_project,projects::attach_project_file,projects::remove_project_file,projects::open_project_file,projects::save_session,projects::list_sessions,notes::list_note_folders,notes::list_notes,notes::create_note_folder,notes::delete_note_folder,notes::create_note,notes::import_note_files,notes::set_note_tag,notes::delete_note,notes::open_note_file])
+      .invoke_handler(tauri::generate_handler![get_state,choose_file,set_goal,refresh,set_active_project_file,check_for_update,install_update,projects::list_projects,projects::create_project,projects::update_project,projects::delete_project,projects::attach_project_file,projects::remove_project_file,projects::open_project_file,projects::save_session,projects::list_sessions,notes::list_note_folders,notes::list_notes,notes::create_note_folder,notes::delete_note_folder,notes::create_note,notes::update_note,notes::import_note_files,notes::set_note_tag,notes::delete_note,notes::open_note_file])
       .on_window_event(|window,event|{
         if let tauri::WindowEvent::CloseRequested{api,..}=event {
             api.prevent_close();

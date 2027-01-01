@@ -215,7 +215,7 @@ async fn check_for_update(app: tauri::AppHandle) -> Result<Option<UpdateInfo>, S
     }
     let updater = app.updater_builder().pubkey(public_key).build().map_err(|e| e.to_string())?;
     let update = updater.check().await.map_err(|e| e.to_string())?;
-    Ok(update.map(|u| UpdateInfo { version: u.version, notes: u.body, date: u.date.map(|d| d.to_string()) }))
+    Ok(update.map(|u| UpdateInfo { version: u.version, notes: u.body.unwrap_or_default(), date: u.date.map(|d| d.to_string()) }))
 }
 
 #[tauri::command]

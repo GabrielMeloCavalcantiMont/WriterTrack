@@ -71,49 +71,71 @@ jobs:
           $icon.Save($stream); $stream.Dispose(); $icon.Dispose()
           $g.Dispose(); $bmp.Dispose(); $bg.Dispose(); $round.Dispose(); $edge.Dispose(); $navy.Dispose(); $ivory.Dispose(); $pagePen.Dispose(); $linePen.Dispose(); $cyan.Dispose(); $medal.Dispose(); $medalEdge.Dispose(); $aqua.Dispose(); $check.Dispose()
       - name: Configure signed updater artifacts
+        id: updater_config
         shell: pwsh
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           WRITERTRACK_UPDATER_PUBLIC_KEY: ${{ vars.WRITERTRACK_UPDATER_PUBLIC_KEY }}
         run: |
+          $ErrorActionPreference = "Stop"
           $configPath = "WriterTrack-Rust/src-tauri/tauri.conf.json"
           $config = Get-Content $configPath -Raw | ConvertFrom-Json
-          if ($env:TAURI_SIGNING_PRIVATE_KEY -and $env:WRITERTRACK_UPDATER_PUBLIC_KEY) {
-            $config.plugins.updater.pubkey = $env:WRITERTRACK_UPDATER_PUBLIC_KEY
-            $config.bundle | Add-Member -NotePropertyName createUpdaterArtifacts -NotePropertyValue $true -Force
-            "WRITERTRACK_UPDATER_PUBLIC_KEY=$env:WRITERTRACK_UPDATER_PUBLIC_KEY" >> $env:GITHUB_ENV
-            "UPDATER_SIGNING_READY=true" >> $env:GITHUB_ENV
-            Write-Host "Signed updater artifacts enabled."
-          } else {
-            $config.bundle | Add-Member -NotePropertyName createUpdaterArtifacts -NotePropertyValue $false -Force
-            "UPDATER_SIGNING_READY=false" >> $env:GITHUB_ENV
-            Write-Warning "Updater signing secrets are not configured; building installer without in-app update artifacts."
+          $version = $config.version
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY -or -not $env:WRITERTRACK_UPDATER_PUBLIC_KEY) {
+            throw "Updater signing is required for a distributable build. Configure TAURI_SIGNING_PRIVATE_KEY and WRITERTRACK_UPDATER_PUBLIC_KEY."
           }
-          $config | ConvertTo-Json -Depth 100 | Set-Content $configPath
-      - name: Build NSIS installer
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD) {
+            Write-Host "Updater private key password is empty; continuing for an unencrypted key."
+          }
+          $config.plugins.updater.pubkey = $env:WRITERTRACK_UPDATER_PUBLIC_KEY.Trim()
+          $config.bundle | Add-Member -NotePropertyName createUpdaterArtifacts -NotePropertyValue $true -Force
+          $config | ConvertTo-Json -Depth 100 | Set-Content -Path $configPath -Encoding utf8
+          "WRITERTRACK_UPDATER_PUBLIC_KEY=$($env:WRITERTRACK_UPDATER_PUBLIC_KEY.Trim())" >> $env:GITHUB_ENV
+          "UPDATER_SIGNING_READY=true" >> $env:GITHUB_ENV
+          "WRITERTRACK_VERSION=$version" >> $env:GITHUB_ENV
+          Write-Host "Signed updater artifacts enabled for version $version."
+      - name: Build NSIS installer and signed updater bundle
         working-directory: WriterTrack-Rust/src-tauri
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           WRITERTRACK_UPDATER_PUBLIC_KEY: ${{ vars.WRITERTRACK_UPDATER_PUBLIC_KEY }}
         run: cargo tauri build --target x86_64-pc-windows-msvc
-      - name: Create updater manifest
-        if: startsWith(github.ref, 'refs/tags/v') && env.UPDATER_SIGNING_READY == 'true'
+      - name: Validate updater artifacts and create manifest
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push' && env.UPDATER_SIGNING_READY == 'true'
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           $bundle = "WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis"
           $archive = Get-ChildItem $bundle -Filter "*.nsis.zip" | Select-Object -First 1
-          if (-not $archive) { throw "Signed NSIS updater archive (*.nsis.zip) was not generated." }
-          $signature = Get-Content "$($archive.FullName).sig" -Raw
+          if (-not $archive) { throw "Missing signed NSIS updater archive (*.nsis.zip)." }
+          $signaturePath = "$($archive.FullName).sig"
+          if (-not (Test-Path $signaturePath)) { throw "Missing updater signature: $signaturePath" }
+          $signature = (Get-Content $signaturePath -Raw).Trim()
+          if ([string]::IsNullOrWhiteSpace($signature)) { throw "Updater signature file is empty." }
           $version = (Get-Content "WriterTrack-Rust/src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json).version
-          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME/$($archive.Name)"
-          $manifest = @{ version=$version; notes="Atualização do WriterTrack $version"; pub_date=(Get-Date).ToUniversalTime().ToString("o"); platforms=@{ "windows-x86_64"=@{ signature=$signature.Trim(); url=$url } } } | ConvertTo-Json -Depth 8
-          Set-Content "latest.json" $manifest
-      - name: Publish signed updater release
-        if: startsWith(github.ref, 'refs/tags/v') && env.UPDATER_SIGNING_READY == 'true'
+          $tag = "v$version"
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/$($archive.Name)"
+          $manifest = @{
+            version = $version
+            notes = "Atualização do WriterTrack $version"
+            pub_date = (Get-Date).ToUniversalTime().ToString("o")
+            platforms = @{ "windows-x86_64" = @{ signature = $signature; url = $url } }
+          } | ConvertTo-Json -Depth 8
+          [System.IO.File]::WriteAllText((Join-Path $PWD "latest.json"), $manifest, [System.Text.UTF8Encoding]::new($false))
+          $parsed = Get-Content "latest.json" -Raw | ConvertFrom-Json
+          if ($parsed.version -ne $version -or -not $parsed.platforms.'windows-x86_64'.url -or -not $parsed.platforms.'windows-x86_64'.signature) {
+            throw "Generated updater manifest failed validation."
+          }
+      - name: Publish stable release and updater manifest
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push' && env.UPDATER_SIGNING_READY == 'true'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ env.WRITERTRACK_VERSION }}
+          target_commitish: ${{ github.sha }}
+          name: WriterTrack v${{ env.WRITERTRACK_VERSION }}
+          make_latest: true
           files: |
             WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
             WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.nsis.zip

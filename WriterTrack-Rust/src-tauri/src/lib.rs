@@ -8,6 +8,7 @@ use tauri::{Emitter, Manager, State};
 use tauri_plugin_updater::UpdaterExt;
 use zip::ZipArchive;
 mod projects;
+mod notes;
 
 #[derive(Serialize)]
 #[serde(rename_all="camelCase")]
@@ -56,7 +57,7 @@ fn read_file_path(c: &Connection) -> Option<PathBuf> {
      .ok().map(PathBuf::from).filter(|p|p.exists())
 }
 fn history(c: &Connection) -> Result<Vec<DayStat>,String> {
-    let mut st=c.prepare("SELECT day,words,pages FROM daily_stats ORDER BY day DESC LIMIT 90").map_err(|e|e.to_string())?;
+    let mut st=c.prepare("SELECT day,words,pages FROM daily_stats ORDER BY day DESC").map_err(|e|e.to_string())?;
     let rows=st.query_map([],|r|Ok(DayStat{day:r.get(0)?,words:r.get::<_,i64>(1)? as u64,pages:r.get::<_,i64>(2)? as u64})).map_err(|e|e.to_string())?;
     rows.map(|r|r.map_err(|e|e.to_string())).collect()
 }
@@ -144,6 +145,59 @@ fn parse_wdz(bytes:&[u8])->Result<(u64,String),String>{
     if text.trim().is_empty(){return Err("O WDZ foi aberto, mas não foi possível reconstruir o texto do ramo principal.".into())}
     Ok((pages,text))
 }
+
+fn xml_text(raw:&str)->String{
+ let mut out=String::new();let mut in_tag=false;
+ for ch in raw.chars(){match ch{'<'=>in_tag=true,'>'=>{in_tag=false;out.push(' ')},_ if !in_tag=>out.push(ch),_=>{}}}
+ out.replace("&amp;","&").replace("&lt;","<").replace("&gt;",">").replace("&quot;","\"").replace("&apos;","'")
+}
+fn html_text(raw:&str)->String{
+ let mut out=String::new();let mut in_tag=false;
+ for ch in raw.chars(){match ch{'<'=>{in_tag=true;out.push(' ')},'>'=>in_tag=false,_ if !in_tag=>out.push(ch),_=>{}}}
+ xml_text(&out)
+}
+fn rtf_text(raw:&str)->String{
+ let mut out=String::new();let mut chars=raw.chars().peekable();let mut depth=0usize;
+ while let Some(ch)=chars.next(){match ch{
+  '{'=>depth+=1,'}'=>depth=depth.saturating_sub(1),
+  '\\'=>{if let Some(n)=chars.next(){match n{
+   '\\'|'{'|'}'=>if depth>0{out.push(n)},
+   '\''=>{let a=chars.next().unwrap_or('0');let b=chars.next().unwrap_or('0');if let Ok(v)=u8::from_str_radix(&format!("{}{}",a,b),16){out.push(v as char)}},
+   c if c.is_ascii_alphabetic()=>{let mut word=String::new();word.push(c);while let Some(p)=chars.peek(){if p.is_ascii_alphabetic(){word.push(chars.next().unwrap())}else{break}}
+    if chars.peek()==Some(&'-'){chars.next();}
+    let mut num=String::new();while let Some(p)=chars.peek(){if p.is_ascii_digit(){num.push(chars.next().unwrap())}else{break}}
+    if chars.peek()==Some(&' '){chars.next();}
+    if word=="par"||word=="line"{out.push('\n')}else if word=="tab"{out.push('\t')}else if word=="u"{if let Ok(v)=num.parse::<i32>(){out.push(char::from_u32(v.rem_euclid(65536) as u32).unwrap_or('�'));}if chars.peek()==Some(&'?'){chars.next();}}
+   },_=>{}
+  }}},
+  _ if depth>0=>out.push(ch),_=>{}
+ }}
+ out
+}
+fn archive_xml_text(bytes:&[u8],name:&str)->Result<String,String>{
+ let mut archive=ZipArchive::new(Cursor::new(bytes)).map_err(|e|format!("Arquivo compactado inválido: {e}"))?;
+ let mut file=archive.by_name(name).map_err(|_|format!("O arquivo não contém {name}."))?;
+ if file.size()>64*1024*1024{return Err("O texto interno excede o limite seguro de 64 MB.".into())}
+ let mut raw=String::new();std::io::Read::read_to_string(&mut file,&mut raw).map_err(|e|e.to_string())?;
+ Ok(xml_text(&raw))
+}
+fn extract_epub(bytes:&[u8])->Result<String,String>{
+ let mut archive=ZipArchive::new(Cursor::new(bytes)).map_err(|e|format!("EPUB inválido: {e}"))?;
+ let mut names=Vec::new();for i in 0..archive.len(){let f=archive.by_index(i).map_err(|e|e.to_string())?;let n=f.name().to_ascii_lowercase();if n.ends_with(".xhtml")||n.ends_with(".html")||n.ends_with(".htm"){names.push(f.name().to_string())}}
+ names.sort();let mut out=String::new();
+ for name in names{let mut f=archive.by_name(&name).map_err(|e|e.to_string())?;if f.size()>16*1024*1024{continue}let mut raw=String::new();if std::io::Read::read_to_string(&mut f,&mut raw).is_ok(){out.push_str(&html_text(&raw));out.push('\n')}}
+ if out.trim().is_empty(){Err("Não foi possível extrair texto do EPUB.".into())}else{Ok(out)}
+}
+fn read_text_format(path:&Path,ext:&str)->Result<String,String>{
+ let meta=fs::metadata(path).map_err(|e|e.to_string())?;if meta.len()>128*1024*1024{return Err("O documento excede o limite de leitura de 128 MB.".into())}
+ let bytes=fs::read(path).map_err(|e|e.to_string())?;
+ if ext=="docx"||ext=="odt"{return archive_xml_text(&bytes,if ext=="docx"{"word/document.xml"}else{"content.xml"})}
+ if ext=="epub"{return extract_epub(&bytes)}
+ let raw=String::from_utf8_lossy(&bytes);
+ Ok(match ext{"rtf"=>rtf_text(&raw),"html"|"htm"=>html_text(&raw),_=>raw.to_string()})
+}
+fn estimate_pages(words:u64)->u64{if words==0{0}else{(words+299)/300}}
+
 fn scan(path:&Path)->Result<(u64,u64,u64,u64,String,bool,String,String),String>{
     let ext=path.extension().and_then(|x|x.to_str()).unwrap_or("").to_ascii_lowercase();
     if ext=="pdf" {
@@ -152,8 +206,10 @@ fn scan(path:&Path)->Result<(u64,u64,u64,u64,String,bool,String,String),String>{
         let bytes=fs::read(path).map_err(|e|e.to_string())?;
         let text=pdf_extract::extract_text_from_mem(&bytes).map_err(|e|format!("Não foi possível ler o PDF: {e}"))?;
         let (words,sentences,chars)=count_text(&text);
-        let raw=String::from_utf8_lossy(&bytes);
-        let pages=raw.matches("/Type /Page ").count().max(raw.matches("/Type/Page/").count()) as u64;
+        // Parse the PDF page tree; raw-byte marker counting misses compressed objects.
+        let pages=lopdf::Document::load_mem(&bytes)
+            .map_err(|e|format!("Não foi possível contar as páginas do PDF: {e}"))?
+            .get_pages().len() as u64;
         Ok((pages,words,sentences,chars,"PDF".into(),true,String::new(),text))
     } else if ext=="wdz" {
         let meta=fs::metadata(path).map_err(|e|e.to_string())?;
@@ -162,7 +218,13 @@ fn scan(path:&Path)->Result<(u64,u64,u64,u64,String,bool,String,String),String>{
         let (pages,text)=parse_wdz(&bytes)?;
         let (words,sentences,chars)=count_text(&text);
         Ok((pages,words,sentences,chars,"WDZ · WriterSolo".into(),true,String::new(),text))
-    } else { Err("Formato não suportado. Selecione PDF ou WDZ.".into()) }
+    } else if ["txt","md","markdown","rst","tex","csv","rtf","docx","odt","html","htm","epub"].contains(&ext.as_str()) {
+        let text=read_text_format(path,&ext)?;
+        let (words,sentences,chars)=count_text(&text);
+        let label=match ext.as_str(){"txt"=>"Texto simples","md"|"markdown"=>"Markdown","rst"=>"reStructuredText","tex"=>"LaTeX","csv"=>"CSV","rtf"=>"RTF","docx"=>"Word DOCX","odt"=>"OpenDocument ODT","html"|"htm"=>"HTML","epub"=>"EPUB",_=>"Texto"};
+        let pages=estimate_pages(words);
+        Ok((pages,words,sentences,chars,format!("{} · páginas estimadas",label),true,String::new(),text))
+    } else { Err("Formato não suportado. Compatíveis: PDF, WDZ, DOCX, ODT, RTF, TXT, MD, HTML, EPUB, CSV, RST e TEX.".into()) }
 }
 fn make_snapshot(path:&Path, prev:Option<&Snapshot>, c:&Connection)->Result<Snapshot,String>{
     let (pages,words,sentences,characters,format,supported,message,document_text)=scan(path)?;
@@ -239,7 +301,7 @@ fn get_state(state:State<'_,AppData>)->Result<AppStateView,String>{
 }
 #[tauri::command]
 fn choose_file(app:tauri::AppHandle,state:State<'_,AppData>)->Result<Option<String>,String>{
-    let picked=rfd::FileDialog::new().add_filter("Manuscrito",&["pdf","wdz"]).pick_file();
+    let picked=rfd::FileDialog::new().add_filter("Manuscritos e textos",&["pdf","wdz","docx","odt","rtf","txt","md","markdown","rst","tex","csv","html","htm","epub"]).pick_file();
     let Some(path)=picked else{return Ok(None)};
     {
         let mut inner=state.inner.lock().map_err(|e|e.to_string())?;
@@ -256,7 +318,7 @@ fn set_active_project_file(app:tauri::AppHandle,file_id:i64,state:State<'_,AppDa
     let path:String=c.query_row("SELECT path FROM project_files WHERE id=?1",[file_id],|r|r.get(0)).map_err(|e|e.to_string())?;
     let path=PathBuf::from(path);
     let ext=path.extension().and_then(|x|x.to_str()).unwrap_or("").to_ascii_lowercase();
-    if !["pdf","wdz"].contains(&ext.as_str()){return Err("Somente PDF e WDZ podem ser acompanhados.".into())}
+    if !["pdf","wdz","docx","odt","rtf","txt","md","markdown","rst","tex","csv","html","htm","epub"].contains(&ext.as_str()){return Err("Formato não suportado para acompanhamento.".into())}
     if !path.is_file(){return Err("O arquivo original não está mais nesse local.".into())}
     {
       let mut inner=state.inner.lock().map_err(|e|e.to_string())?;
@@ -287,14 +349,15 @@ pub fn run(){
         let c=db_connect(&db_path).map_err(std::io::Error::other)?;
         let goal=read_goal(&c); let restored=read_file_path(&c);
         app.manage(AppData{inner:Arc::new(Mutex::new(Inner{db_path:db_path.clone(),file_path:restored.clone(),last_snapshot:None,watcher:None,daily_goal:goal}))});
-        app.manage(projects::ProjectData{db_path});
+        app.manage(projects::ProjectData{db_path:db_path.clone()});
+        app.manage(notes::NotesData{db_path});
         if let Some(path)=restored {
             let handle=app.handle().clone(); let state=app.state::<AppData>();
             start_watch(&handle,&state,path)?; update_file(&handle,&state);
         }
         Ok(())
       })
-      .invoke_handler(tauri::generate_handler![get_state,choose_file,set_goal,refresh,set_active_project_file,check_for_update,install_update,projects::list_projects,projects::create_project,projects::update_project,projects::delete_project,projects::attach_project_file,projects::remove_project_file,projects::open_project_file,projects::save_session,projects::list_sessions])
+      .invoke_handler(tauri::generate_handler![get_state,choose_file,set_goal,refresh,set_active_project_file,check_for_update,install_update,projects::list_projects,projects::create_project,projects::update_project,projects::delete_project,projects::attach_project_file,projects::remove_project_file,projects::open_project_file,projects::save_session,projects::list_sessions,notes::list_note_folders,notes::list_notes,notes::create_note_folder,notes::delete_note_folder,notes::create_note,notes::update_note,notes::import_note_files,notes::set_note_tag,notes::delete_note,notes::open_note_file])
       .on_window_event(|window,event|{
         if let tauri::WindowEvent::CloseRequested{api,..}=event {
             api.prevent_close();

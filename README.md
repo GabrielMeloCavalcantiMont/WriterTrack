@@ -13,7 +13,7 @@
   <img alt="Rust" src="https://img.shields.io/badge/backend-Rust-orange?logo=rust&logoColor=white">
   <img alt="Tauri 2" src="https://img.shields.io/badge/desktop-Tauri%202-24C8D8">
   <img alt="AI developed" src="https://img.shields.io/badge/development-AI--generated%20with%20human%20direction-7B61FF">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.4.0-informational">\n  <img alt="Status" src="https://img.shields.io/badge/status-in%20development-orange">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.4.4-informational">\n  <img alt="Status" src="https://img.shields.io/badge/status-in%20development-orange">
 </p>
 
 > **Transparência sobre IA:** este projeto foi desenvolvido com uso intensivo de inteligência artificial. A implementação do código, estrutura, interface, documentação e automação foi produzida por ferramentas de IA a partir das orientações e decisões do responsável pelo projeto. Não é apresentado como software escrito manualmente por uma equipe tradicional. O código permanece aberto para inspeção, testes e contribuições.
@@ -29,7 +29,7 @@ O aplicativo foi construído com **Tauri 2**, **Rust**, **JavaScript**, **HTML**
 A linha de desenvolvimento 0.4.0 inclui:
 
 - **Biblioteca dinâmica de projetos:** crie e organize seus próprios livros, roteiros e projetos. A biblioteca começa vazia; nenhum projeto pessoal vem pré-cadastrado.
-- **Arquivos vinculados:** associe arquivos PDF e WDZ aos projetos sem mover ou alterar os originais.
+- **Arquivos vinculados:** associe arquivos PDF, WDZ, DOCX, ODT, RTF, TXT, Markdown, HTML e EPUB aos projetos sem mover ou alterar os originais.
 - **Acompanhamento de manuscrito:** selecione um arquivo para acompanhar suas estatísticas.
 - **Contagem de texto:** leitura de palavras, frases e páginas em PDF e WDZ.
 - **Cronômetro de escrita:** registre sessões de trabalho.
@@ -52,7 +52,7 @@ Essas medidas reduzem a superfície de risco, mas **não equivalem a uma auditor
 
 ## Estado do projeto
 
-**Versão em desenvolvimento: 0.4.0.**
+**Versão em desenvolvimento: 0.4.2.** A validação automatizada desta revisão está em andamento.
 
 O projeto está em desenvolvimento e a compilação automatizada para Windows está configurada via GitHub Actions. Estatísticas e revisão linguística estão em implementação e precisam de validação funcional no executável Windows. A validação do parser WDZ em diferentes documentos e a verificação do instalador gerado também permanecem pendentes.
 
@@ -62,8 +62,8 @@ O projeto está em desenvolvimento e a compilação automatizada para Windows es
 
 ### Limitações conhecidas
 
-- A extração de páginas em PDF depende de marcadores internos e pode variar em documentos incomuns.
-- A leitura de WDZ foi implementada com base na estrutura WriterSolo observada e ainda precisa de testes mais amplos.\n- A paginação da prévia de revisão pode ser estimada e ainda não corresponde necessariamente à paginação visual exata do documento.\n- A revisão online depende da disponibilidade e dos limites do LanguageTool; pode gerar falsos positivos ou deixar passar problemas.\n- A reanálise depende de o WriterTrack detectar a gravação do arquivo pelo editor externo.
+- A contagem de páginas em PDF utiliza a árvore estrutural do documento; PDFs incomuns ou danificados ainda podem falhar na leitura.
+- A leitura de WDZ foi implementada com base na estrutura WriterSolo observada e ainda precisa de testes mais amplos.\n- A paginação da prévia de revisão pode ser estimada e ainda não corresponde necessariamente à paginação visual exata do documento.\n- A revisão online depende da disponibilidade do LanguageTool, pode gerar falsos positivos e analisa somente os primeiros 19.000 caracteres, informando quando o documento excede esse limite.\n- A reanálise depende de o WriterTrack detectar a gravação do arquivo pelo editor externo.
 - A biblioteca organiza referências locais; ela não importa automaticamente arquivos de outro computador ou de serviços externos.
 - O instalador ainda não possui assinatura digital configurada.
 - A tela de atualizações está presente na interface, mas a verificação e instalação automáticas ainda não estão operacionais.
@@ -115,3 +115,8 @@ Antes de abrir uma issue, informe a versão utilizada, a versão do Windows e os
 ## Licença
 
 Nenhuma licença open source foi definida neste repositório até o momento. A publicação do código não concede automaticamente permissão para redistribuição, modificação ou uso comercial. Uma licença deverá ser escolhida pelo responsável antes de o projeto ser tratado como open source sob termos específicos.
+
+
+## Formatos acompanhados (0.4.4)
+
+O monitor de manuscritos reconhece PDF, WDZ (WriterSolo), DOCX, ODT, RTF, TXT, Markdown (MD), reStructuredText (RST), LaTeX (TEX), CSV, HTML e EPUB. Formatos pagináveis como PDF e WDZ fornecem páginas do documento; nos formatos de texto, a quantidade de páginas é uma estimativa baseada em aproximadamente 300 palavras por página. O monitor local detecta alterações quando o aplicativo de origem grava o arquivo. Acompanhamento de documentos ainda não salvos e integração ao vivo com Google Docs exigem conectores próprios e não são prometidos nesta versão.

@@ -56,7 +56,7 @@ fn read_file_path(c: &Connection) -> Option<PathBuf> {
      .ok().map(PathBuf::from).filter(|p|p.exists())
 }
 fn history(c: &Connection) -> Result<Vec<DayStat>,String> {
-    let mut st=c.prepare("SELECT day,words,pages FROM daily_stats ORDER BY day DESC LIMIT 90").map_err(|e|e.to_string())?;
+    let mut st=c.prepare("SELECT day,words,pages FROM daily_stats ORDER BY day DESC").map_err(|e|e.to_string())?;
     let rows=st.query_map([],|r|Ok(DayStat{day:r.get(0)?,words:r.get::<_,i64>(1)? as u64,pages:r.get::<_,i64>(2)? as u64})).map_err(|e|e.to_string())?;
     rows.map(|r|r.map_err(|e|e.to_string())).collect()
 }
@@ -152,8 +152,10 @@ fn scan(path:&Path)->Result<(u64,u64,u64,u64,String,bool,String,String),String>{
         let bytes=fs::read(path).map_err(|e|e.to_string())?;
         let text=pdf_extract::extract_text_from_mem(&bytes).map_err(|e|format!("Não foi possível ler o PDF: {e}"))?;
         let (words,sentences,chars)=count_text(&text);
-        let raw=String::from_utf8_lossy(&bytes);
-        let pages=raw.matches("/Type /Page ").count().max(raw.matches("/Type/Page/").count()) as u64;
+        // Parse the PDF page tree; raw-byte marker counting misses compressed objects.
+        let pages=lopdf::Document::load_mem(&bytes)
+            .map_err(|e|format!("Não foi possível contar as páginas do PDF: {e}"))?
+            .get_pages().len() as u64;
         Ok((pages,words,sentences,chars,"PDF".into(),true,String::new(),text))
     } else if ext=="wdz" {
         let meta=fs::metadata(path).map_err(|e|e.to_string())?;

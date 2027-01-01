@@ -52,7 +52,7 @@ Essas medidas reduzem a superfície de risco, mas **não equivalem a uma auditor
 
 ## Estado do projeto
 
-**Versão em desenvolvimento: 0.4.2.**
+**Versão em desenvolvimento: 0.4.2.** A validação automatizada desta revisão está em andamento.
 
 O projeto está em desenvolvimento e a compilação automatizada para Windows está configurada via GitHub Actions. Estatísticas e revisão linguística estão em implementação e precisam de validação funcional no executável Windows. A validação do parser WDZ em diferentes documentos e a verificação do instalador gerado também permanecem pendentes.
 

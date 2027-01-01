@@ -44,10 +44,26 @@ fn classify(title:&str,body:&str)->Option<String>{
 }
 fn extract(path:&std::path::Path)->String{
  let ext=path.extension().and_then(|x|x.to_str()).unwrap_or("").to_ascii_lowercase();
- if ext=="txt"||ext=="md"||ext=="markdown"||ext=="csv"||ext=="rtf" {
-  if let Ok(meta)=fs::metadata(path){if meta.len()<=8*1024*1024{return fs::read_to_string(path).unwrap_or_default()}}
- } else if ext=="pdf" {
-  if let Ok(meta)=fs::metadata(path){if meta.len()<=50*1024*1024 {if let Ok(bytes)=fs::read(path){return pdf_extract::extract_text_from_mem(&bytes).unwrap_or_default()}}}
+ if let Ok(meta)=fs::metadata(path){if meta.len()>50*1024*1024{return String::new()}}
+ if ext=="pdf"{if let Ok(bytes)=fs::read(path){return pdf_extract::extract_text_from_mem(&bytes).unwrap_or_default()}}
+ if ["docx","odt","epub"].contains(&ext.as_str()){
+  if let Ok(bytes)=fs::read(path){
+   if let Ok(mut archive)=zip::ZipArchive::new(std::io::Cursor::new(bytes)){
+    let wanted=if ext=="docx"{"word/document.xml"}else if ext=="odt"{"content.xml"}else{""};
+    let mut out=String::new();
+    for i in 0..archive.len(){if let Ok(mut file)=archive.by_index(i){
+     let name=file.name().to_ascii_lowercase();
+     if (ext!="epub"&&name==wanted)||(ext=="epub"&&(name.ends_with(".xhtml")||name.ends_with(".html"))){
+      if file.size()>16*1024*1024{continue}let mut raw=String::new();
+      if std::io::Read::read_to_string(&mut file,&mut raw).is_ok(){let mut in_tag=false;for ch in raw.chars(){match ch{'<'=>{in_tag=true;out.push(' ')},'>'=>in_tag=false,_ if !in_tag=>out.push(ch),_=>{}}}out.push('\n')}
+     }
+    }}
+    if !out.trim().is_empty(){return out}
+   }
+  }
+ }
+ if ["txt","md","markdown","csv","rst","tex","html","htm","rtf"].contains(&ext.as_str()){
+  if let Ok(bytes)=fs::read(path){let raw=String::from_utf8_lossy(&bytes).to_string();if ext=="html"||ext=="htm"{let mut out=String::new();let mut inside=false;for ch in raw.chars(){match ch{'<'=>inside=true,'>'=>inside=false,_ if !inside=>out.push(ch),_=>{}}}return out}return raw}
  }
  String::new()
 }

@@ -1,10 +1,10 @@
-# WriterTrack 0.4.2 — notas técnicas
+# WriterTrack 0.4.4 — notas técnicas
 
 Aplicativo desktop Windows para organizar projetos criativos e acompanhar produtividade e revisão de manuscritos.
 
 ## Recursos desta versão
 - Interface desktop com Tauri 2.
-- Conexão de um manuscrito PDF.
+- Conexão de manuscritos PDF, WDZ, DOCX, ODT, RTF, TXT, Markdown, RST, LaTeX, CSV, HTML e EPUB.
 - Monitoramento local do arquivo para detectar alterações e salvamentos.
 - Restauração do último caminho conectado ao reabrir o aplicativo.
 - Contagem de palavras, frases aproximadas e caracteres extraídos do PDF.
@@ -27,3 +27,7 @@ O instalador é publicado como artefato `WriterTrack-Windows-Installer` quando o
 
 ## Dados e privacidade
 O banco SQLite é armazenado na pasta de dados do aplicativo no Windows. O projeto não implementa telemetria e não envia o manuscrito para o GitHub.
+
+## Limites de atualização
+
+O monitor local acompanha gravações do arquivo no disco. Formatos de texto têm paginação estimada (300 palavras por página). Alterações ainda não salvas em editores externos não são visíveis ao monitor de arquivos. A integração Google Docs em tempo quase real requer autenticação OAuth e uso da API oficial; a API não expõe um evento de cada tecla digitada.

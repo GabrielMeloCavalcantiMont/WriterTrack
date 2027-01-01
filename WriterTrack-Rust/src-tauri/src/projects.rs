@@ -61,11 +61,11 @@ pub fn attach_project_file(project_id:i64,state:State<'_,ProjectData>)->Result<O
  if project_id<=0{return Err("Projeto inválido.".into())}
  let c=db(&state)?; let exists:i64=c.query_row("SELECT COUNT(*) FROM projects WHERE id=?1",[project_id],|r|r.get(0)).map_err(|e|e.to_string())?;
  if exists==0{return Err("Projeto não encontrado.".into())}
- let Some(path)=rfd::FileDialog::new().add_filter("Manuscritos PDF ou WriterSolo", &["pdf","wdz"]).pick_file() else{return Ok(None)};
+ let Some(path)=rfd::FileDialog::new().add_filter("Manuscritos e textos", &["pdf","wdz","docx","odt","rtf","txt","md","markdown","rst","tex","csv","html","htm","epub"]).pick_file() else{return Ok(None)};
  let meta=std::fs::metadata(&path).map_err(|e|e.to_string())?;
  let name=path.file_name().and_then(|s|s.to_str()).unwrap_or("Arquivo").to_string();
  let ext=path.extension().and_then(|s|s.to_str()).unwrap_or("").to_ascii_lowercase();
- if !["pdf","wdz"].contains(&ext.as_str()){return Err("A biblioteca aceita somente arquivos PDF e WDZ.".into())}
+ if !["pdf","wdz","docx","odt","rtf","txt","md","markdown","rst","tex","csv","html","htm","epub"].contains(&ext.as_str()){return Err("Formato de documento não suportado.".into())}
  c.execute("INSERT OR IGNORE INTO project_files(project_id,name,path,extension,size_bytes,added_at) VALUES(?1,?2,?3,?4,?5,?6)",params![project_id,name,path.to_string_lossy(),ext,meta.len().min(i64::MAX as u64) as i64,Local::now().to_rfc3339()]).map_err(|e|e.to_string())?;
  c.execute("UPDATE projects SET updated_at=?1 WHERE id=?2",params![Local::now().to_rfc3339(),project_id]).map_err(|e|e.to_string())?;
  Ok(Some(name))

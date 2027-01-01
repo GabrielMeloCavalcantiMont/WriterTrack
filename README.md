@@ -13,7 +13,7 @@
   <img alt="Rust" src="https://img.shields.io/badge/backend-Rust-orange?logo=rust&logoColor=white">
   <img alt="Tauri 2" src="https://img.shields.io/badge/desktop-Tauri%202-24C8D8">
   <img alt="AI developed" src="https://img.shields.io/badge/development-AI--generated%20with%20human%20direction-7B61FF">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.4.2-informational">\n  <img alt="Status" src="https://img.shields.io/badge/status-in%20development-orange">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.4.4-informational">\n  <img alt="Status" src="https://img.shields.io/badge/status-in%20development-orange">
 </p>
 
 > **Transparência sobre IA:** este projeto foi desenvolvido com uso intensivo de inteligência artificial. A implementação do código, estrutura, interface, documentação e automação foi produzida por ferramentas de IA a partir das orientações e decisões do responsável pelo projeto. Não é apresentado como software escrito manualmente por uma equipe tradicional. O código permanece aberto para inspeção, testes e contribuições.
@@ -29,7 +29,7 @@ O aplicativo foi construído com **Tauri 2**, **Rust**, **JavaScript**, **HTML**
 A linha de desenvolvimento 0.4.0 inclui:
 
 - **Biblioteca dinâmica de projetos:** crie e organize seus próprios livros, roteiros e projetos. A biblioteca começa vazia; nenhum projeto pessoal vem pré-cadastrado.
-- **Arquivos vinculados:** associe arquivos PDF e WDZ aos projetos sem mover ou alterar os originais.
+- **Arquivos vinculados:** associe arquivos PDF, WDZ, DOCX, ODT, RTF, TXT, Markdown, HTML e EPUB aos projetos sem mover ou alterar os originais.
 - **Acompanhamento de manuscrito:** selecione um arquivo para acompanhar suas estatísticas.
 - **Contagem de texto:** leitura de palavras, frases e páginas em PDF e WDZ.
 - **Cronômetro de escrita:** registre sessões de trabalho.
@@ -115,3 +115,8 @@ Antes de abrir uma issue, informe a versão utilizada, a versão do Windows e os
 ## Licença
 
 Nenhuma licença open source foi definida neste repositório até o momento. A publicação do código não concede automaticamente permissão para redistribuição, modificação ou uso comercial. Uma licença deverá ser escolhida pelo responsável antes de o projeto ser tratado como open source sob termos específicos.
+
+
+## Formatos acompanhados (0.4.4)
+
+O monitor de manuscritos reconhece PDF, WDZ (WriterSolo), DOCX, ODT, RTF, TXT, Markdown (MD), reStructuredText (RST), LaTeX (TEX), CSV, HTML e EPUB. Formatos pagináveis como PDF e WDZ fornecem páginas do documento; nos formatos de texto, a quantidade de páginas é uma estimativa baseada em aproximadamente 300 palavras por página. O monitor local detecta alterações quando o aplicativo de origem grava o arquivo. Acompanhamento de documentos ainda não salvos e integração ao vivo com Google Docs exigem conectores próprios e não são prometidos nesta versão.

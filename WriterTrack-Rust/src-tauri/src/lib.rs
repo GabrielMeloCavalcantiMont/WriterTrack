@@ -5,17 +5,26 @@ use serde::Serialize;
 use serde_json::Value;
 use std::{fs, io::Cursor, path::{Path, PathBuf}, sync::{Arc, Mutex}, time::Duration};
 use tauri::{Emitter, Manager, State};
+use tauri_plugin_updater::UpdaterExt;
 use zip::ZipArchive;
+mod projects;
+
+#[derive(Serialize)]
+#[serde(rename_all="camelCase")]
+struct UpdateInfo { version: String, notes: String, date: Option<String> }
 
 #[derive(Clone, Serialize)]
+#[serde(rename_all="camelCase")]
 struct DayStat { day: String, words: u64, pages: u64 }
 #[derive(Clone, Serialize)]
+#[serde(rename_all="camelCase")]
 struct Snapshot {
     path: String, pages: u64, words: u64, sentences: u64, characters: u64,
-    format: String, supported: bool, message: String, timestamp: String,
+    format: String, supported: bool, message: String, timestamp: String, document_text: String,
     delta_words: u64, delta_pages: u64, history: Vec<DayStat>,
 }
 #[derive(Serialize)]
+#[serde(rename_all="camelCase")]
 struct AppStateView {
     daily_goal: u64, file_path: Option<String>, snapshot: Option<Snapshot>, history: Vec<DayStat>,
 }
@@ -27,6 +36,7 @@ struct AppData { inner: Arc<Mutex<Inner>> }
 
 fn db_connect(path: &Path) -> Result<Connection, String> {
     let conn = Connection::open(path).map_err(|e| e.to_string())?;
+    conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000;").map_err(|e|e.to_string())?;
     conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
       CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS daily_stats(day TEXT PRIMARY KEY,words INTEGER NOT NULL DEFAULT 0,pages INTEGER NOT NULL DEFAULT 0);")
@@ -90,6 +100,7 @@ fn apply_delete(s:&mut String, pos:usize, count:usize) {
 fn parse_wdz(bytes:&[u8])->Result<(u64,String),String>{
     let mut archive=ZipArchive::new(Cursor::new(bytes)).map_err(|e|format!("WDZ inválido ou não reconhecido: {e}"))?;
     let mut file=archive.by_name("script.json").map_err(|_|"O WDZ não contém script.json.".to_string())?;
+    if file.size()>64*1024*1024{return Err("O conteúdo interno do WDZ excede o limite seguro de 64 MB.".into())}
     let mut raw=String::new();
     std::io::Read::read_to_string(&mut file,&mut raw).map_err(|e|format!("Não foi possível ler script.json: {e}"))?;
     let root:Value=serde_json::from_str(&raw).map_err(|e|format!("script.json inválido: {e}"))?;
@@ -98,7 +109,7 @@ fn parse_wdz(bytes:&[u8])->Result<(u64,String),String>{
         .or_else(||root.pointer("/b/-")).ok_or("Não foi possível localizar o ramo principal do projeto WDZ.")?;
     let pages=branch.pointer("/details/stats/num_pages").and_then(Value::as_u64).unwrap_or(0);
     let nodes=branch.get("h").and_then(Value::as_object).ok_or("Estrutura de dados do WDZ não reconhecida.")?;
-    let mut by_line:std::collections::HashMap<String,Vec<(i64,Value)>>=std::collections::HashMap::new();
+    let mut by_line:std::collections::BTreeMap<String,Vec<(i64,Value)>>=std::collections::BTreeMap::new();
     for node in nodes.values(){
         let Some(path)=node.get("l").and_then(Value::as_str) else{continue};
         if !path.starts_with("data/") || !path.contains("/.c/"){continue}
@@ -133,30 +144,34 @@ fn parse_wdz(bytes:&[u8])->Result<(u64,String),String>{
     if text.trim().is_empty(){return Err("O WDZ foi aberto, mas não foi possível reconstruir o texto do ramo principal.".into())}
     Ok((pages,text))
 }
-fn scan(path:&Path)->Result<(u64,u64,u64,u64,String,bool,String),String>{
+fn scan(path:&Path)->Result<(u64,u64,u64,u64,String,bool,String,String),String>{
     let ext=path.extension().and_then(|x|x.to_str()).unwrap_or("").to_ascii_lowercase();
     if ext=="pdf" {
+        let meta=fs::metadata(path).map_err(|e|e.to_string())?;
+        if meta.len()>128*1024*1024{return Err("O PDF excede o limite de leitura de 128 MB.".into())}
         let bytes=fs::read(path).map_err(|e|e.to_string())?;
         let text=pdf_extract::extract_text_from_mem(&bytes).map_err(|e|format!("Não foi possível ler o PDF: {e}"))?;
         let (words,sentences,chars)=count_text(&text);
         let raw=String::from_utf8_lossy(&bytes);
         let pages=raw.matches("/Type /Page ").count().max(raw.matches("/Type/Page/").count()) as u64;
-        Ok((pages,words,sentences,chars,"PDF".into(),true,String::new()))
+        Ok((pages,words,sentences,chars,"PDF".into(),true,String::new(),text))
     } else if ext=="wdz" {
+        let meta=fs::metadata(path).map_err(|e|e.to_string())?;
+        if meta.len()>128*1024*1024{return Err("O WDZ excede o limite de leitura de 128 MB.".into())}
         let bytes=fs::read(path).map_err(|e|format!("Não foi possível abrir o WDZ: {e}"))?;
         let (pages,text)=parse_wdz(&bytes)?;
         let (words,sentences,chars)=count_text(&text);
-        Ok((pages,words,sentences,chars,"WDZ · WriterSolo".into(),true,String::new()))
+        Ok((pages,words,sentences,chars,"WDZ · WriterSolo".into(),true,String::new(),text))
     } else { Err("Formato não suportado. Selecione PDF ou WDZ.".into()) }
 }
 fn make_snapshot(path:&Path, prev:Option<&Snapshot>, c:&Connection)->Result<Snapshot,String>{
-    let (pages,words,sentences,characters,format,supported,message)=scan(path)?;
+    let (pages,words,sentences,characters,format,supported,message,document_text)=scan(path)?;
     let same=prev.map(|p|p.path==path.to_string_lossy() && p.supported && supported).unwrap_or(false);
     let delta_words=if same {words.saturating_sub(prev.unwrap().words)} else {0};
     let delta_pages=if same {pages.saturating_sub(prev.unwrap().pages)} else {0};
     add_daily(c,delta_words,delta_pages)?;
     Ok(Snapshot{path:path.to_string_lossy().to_string(),pages,words,sentences,characters,format,supported,message,
-      timestamp:Local::now().to_rfc3339(),delta_words,delta_pages,history:history(c)?})
+      timestamp:Local::now().to_rfc3339(),delta_words,delta_pages,history:history(c)?,document_text})
 }
 fn emit_error(app:&tauri::AppHandle,msg:String){let _=app.emit("app-error",msg);}
 fn update_file(app:&tauri::AppHandle,state:&AppData){
@@ -175,7 +190,13 @@ fn start_watch(app:&tauri::AppHandle,state:&AppData,path:PathBuf)->Result<(),Str
     let ah=app.clone(); let sh=state.inner.clone();
     let mut watcher=RecommendedWatcher::new(move |res:Result<Event,notify::Error>|{
         let Ok(event)=res else{return};
-        let changed=event.paths.iter().any(|p|p.canonicalize().unwrap_or_else(|_|p.clone())==target);
+        // Editors may save by writing a temporary file and renaming it over
+        // the original. Match the target path and its filename so atomic saves
+        // are detected even when the event path cannot be canonicalized yet.
+        let changed=event.paths.iter().any(|p|{
+            p.canonicalize().unwrap_or_else(|_|p.clone())==target
+                || p.file_name().is_some() && p.file_name()==target.file_name()
+        });
         if changed {
             std::thread::sleep(Duration::from_millis(450));
             update_file(&ah,&AppData{inner:sh.clone()});
@@ -185,6 +206,30 @@ fn start_watch(app:&tauri::AppHandle,state:&AppData,path:PathBuf)->Result<(),Str
     state.inner.lock().map_err(|e|e.to_string())?.watcher=Some(watcher);
     Ok(())
 }
+
+#[tauri::command]
+async fn check_for_update(app: tauri::AppHandle) -> Result<Option<UpdateInfo>, String> {
+    let public_key = option_env!("WRITERTRACK_UPDATER_PUBLIC_KEY").unwrap_or("");
+    if public_key.trim().is_empty() {
+        return Err("O atualizador ainda aguarda a configuração da chave pública de assinatura.".into());
+    }
+    let updater = app.updater_builder().pubkey(public_key).build().map_err(|e| e.to_string())?;
+    let update = updater.check().await.map_err(|e| e.to_string())?;
+    Ok(update.map(|u| UpdateInfo { version: u.version, notes: u.body.unwrap_or_default(), date: u.date.map(|d| d.to_string()) }))
+}
+
+#[tauri::command]
+async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
+    let public_key = option_env!("WRITERTRACK_UPDATER_PUBLIC_KEY").unwrap_or("");
+    if public_key.trim().is_empty() {
+        return Err("O atualizador ainda aguarda a configuração da chave pública de assinatura.".into());
+    }
+    let updater = app.updater_builder().pubkey(public_key).build().map_err(|e| e.to_string())?;
+    let update = updater.check().await.map_err(|e| e.to_string())?.ok_or("Não há atualização disponível.")?;
+    update.download_and_install(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
+    app.restart();
+}
+
 #[tauri::command]
 fn get_state(state:State<'_,AppData>)->Result<AppStateView,String>{
     let inner=state.inner.lock().map_err(|e|e.to_string())?;
@@ -205,6 +250,24 @@ fn choose_file(app:tauri::AppHandle,state:State<'_,AppData>)->Result<Option<Stri
     Ok(Some(path.to_string_lossy().to_string()))
 }
 #[tauri::command]
+fn set_active_project_file(app:tauri::AppHandle,file_id:i64,state:State<'_,AppData>,projects:State<'_,projects::ProjectData>)->Result<String,String>{
+    if file_id<=0{return Err("Arquivo inválido.".into())}
+    let c=Connection::open(&projects.db_path).map_err(|e|e.to_string())?;
+    let path:String=c.query_row("SELECT path FROM project_files WHERE id=?1",[file_id],|r|r.get(0)).map_err(|e|e.to_string())?;
+    let path=PathBuf::from(path);
+    let ext=path.extension().and_then(|x|x.to_str()).unwrap_or("").to_ascii_lowercase();
+    if !["pdf","wdz"].contains(&ext.as_str()){return Err("Somente PDF e WDZ podem ser acompanhados.".into())}
+    if !path.is_file(){return Err("O arquivo original não está mais nesse local.".into())}
+    {
+      let mut inner=state.inner.lock().map_err(|e|e.to_string())?;
+      inner.watcher.take(); inner.file_path=Some(path.clone()); inner.last_snapshot=None;
+      let db=db_connect(&inner.db_path)?; save_setting(&db,"file_path",&path.to_string_lossy())?;
+    }
+    start_watch(&app,&state,path.clone())?;
+    update_file(&app,&state);
+    Ok(path.to_string_lossy().to_string())
+}
+#[tauri::command]
 fn set_goal(goal:u64,state:State<'_,AppData>)->Result<u64,String>{
     let goal=goal.clamp(1,100); let mut inner=state.inner.lock().map_err(|e|e.to_string())?;
     let c=db_connect(&inner.db_path)?; save_setting(&c,"daily_goal",&goal.to_string())?;
@@ -217,19 +280,21 @@ fn refresh(app:tauri::AppHandle,state:State<'_,AppData>)->Result<Option<Snapshot
 }
 pub fn run(){
     tauri::Builder::default()
+      .plugin(tauri_plugin_updater::Builder::new().build())
       .setup(|app|{
         let db_path=app.path().app_data_dir()?.join("writertrack.sqlite3");
         if let Some(parent)=db_path.parent(){fs::create_dir_all(parent)?;}
         let c=db_connect(&db_path).map_err(std::io::Error::other)?;
         let goal=read_goal(&c); let restored=read_file_path(&c);
-        app.manage(AppData{inner:Arc::new(Mutex::new(Inner{db_path,file_path:restored.clone(),last_snapshot:None,watcher:None,daily_goal:goal}))});
+        app.manage(AppData{inner:Arc::new(Mutex::new(Inner{db_path:db_path.clone(),file_path:restored.clone(),last_snapshot:None,watcher:None,daily_goal:goal}))});
+        app.manage(projects::ProjectData{db_path});
         if let Some(path)=restored {
             let handle=app.handle().clone(); let state=app.state::<AppData>();
             start_watch(&handle,&state,path)?; update_file(&handle,&state);
         }
         Ok(())
       })
-      .invoke_handler(tauri::generate_handler![get_state,choose_file,set_goal,refresh])
+      .invoke_handler(tauri::generate_handler![get_state,choose_file,set_goal,refresh,set_active_project_file,check_for_update,install_update,projects::list_projects,projects::create_project,projects::update_project,projects::delete_project,projects::attach_project_file,projects::remove_project_file,projects::open_project_file,projects::save_session,projects::list_sessions])
       .on_window_event(|window,event|{
         if let tauri::WindowEvent::CloseRequested{api,..}=event {
             api.prevent_close();

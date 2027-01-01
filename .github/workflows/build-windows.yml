@@ -2,15 +2,19 @@ name: Build WriterTrack for Windows
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, 'feature/**']
     tags: ['v*']
-  pull_request:
-    branches: [main]
 permissions:
-  contents: read
+  contents: write
+
+# Evita builds duplicados quando vários commits chegam em sequência.
+concurrency:
+  group: writertrack-windows-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Install Rust
@@ -19,31 +23,108 @@ jobs:
           targets: x86_64-pc-windows-msvc
       - name: Install Tauri CLI
         run: cargo install tauri-cli --version "^2" --locked
-      - name: Generate Windows icon
+      - name: Generate WriterTrack icon
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Drawing
           $dir = "WriterTrack-Rust/src-tauri/icons"
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          $bitmap = New-Object System.Drawing.Bitmap 64, 64
-          $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-          $graphics.Clear([System.Drawing.Color]::FromArgb(35, 45, 65))
-          $brush = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(100, 190, 255))
-          $graphics.FillRectangle($brush, 12, 12, 40, 40)
-          $icon = [System.Drawing.Icon]::FromHandle($bitmap.GetHicon())
+          $bmp = New-Object System.Drawing.Bitmap 256,256
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+          $g.Clear([System.Drawing.Color]::Transparent)
+          $bg = New-Object System.Drawing.Drawing2D.LinearGradientBrush ([System.Drawing.Rectangle]::new(0,0,256,256)), ([System.Drawing.Color]::FromArgb(255,20,43,74)), ([System.Drawing.Color]::FromArgb(255,7,19,35)), 45
+          $round = New-Object System.Drawing.Drawing2D.GraphicsPath
+          $round.AddArc(8,8,64,64,180,90); $round.AddArc(184,8,64,64,270,90); $round.AddArc(184,184,64,64,0,90); $round.AddArc(8,184,64,64,90,90); $round.CloseFigure()
+          $g.FillPath($bg,$round)
+          $edge = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255,43,92,122)), 3
+          $g.DrawPath($edge,$round)
+          $navy = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255,12,32,56))
+          $ivory = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255,255,249,233))
+          $pagePen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255,255,244,215)), 2
+          $left = [System.Drawing.Point[]]@([System.Drawing.Point]::new(33,82),[System.Drawing.Point]::new(128,102),[System.Drawing.Point]::new(128,206),[System.Drawing.Point]::new(33,181))
+          $right = [System.Drawing.Point[]]@([System.Drawing.Point]::new(128,102),[System.Drawing.Point]::new(223,82),[System.Drawing.Point]::new(223,181),[System.Drawing.Point]::new(128,206))
+          $g.FillPolygon($navy,$left); $g.FillPolygon($navy,$right)
+          $lp = [System.Drawing.Point[]]@([System.Drawing.Point]::new(48,96),[System.Drawing.Point]::new(124,113),[System.Drawing.Point]::new(124,193),[System.Drawing.Point]::new(48,173))
+          $rp = [System.Drawing.Point[]]@([System.Drawing.Point]::new(132,113),[System.Drawing.Point]::new(208,96),[System.Drawing.Point]::new(208,173),[System.Drawing.Point]::new(132,193))
+          $g.FillPolygon($ivory,$lp); $g.FillPolygon($ivory,$rp)
+          $g.DrawPolygon($pagePen,$lp); $g.DrawPolygon($pagePen,$rp)
+          $linePen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255,139,146,155)), 5
+          $linePen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round; $linePen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
+          foreach($y in @(119,139,159)){ $g.DrawLine($linePen,62,$y,111,$y+11); $g.DrawLine($linePen,194,$y,145,$y+11) }
+          $cyan = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255,38,224,224)), 7
+          $cyan.StartCap = [System.Drawing.Drawing2D.LineCap]::Round; $cyan.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
+          $g.DrawLine($cyan,128,100,128,190)
+          $medal = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255,7,24,44))
+          $g.FillEllipse($medal,91,21,74,74)
+          $medalEdge = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255,20,125,160)), 4
+          $g.DrawEllipse($medalEdge,91,21,74,74)
+          $aqua = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255,40,222,220))
+          $g.FillEllipse($aqua,101,31,54,54)
+          $check = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255,8,34,60)), 8
+          $check.StartCap = [System.Drawing.Drawing2D.LineCap]::Round; $check.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
+          $g.DrawLines($check,[System.Drawing.Point[]]@([System.Drawing.Point]::new(114,58),[System.Drawing.Point]::new(123,67),[System.Drawing.Point]::new(143,45)))
+          foreach($s in @(32,128,256)){ $scaled = New-Object System.Drawing.Bitmap $bmp,$s,$s; $scaled.Save((Join-Path $dir "$($s)x$($s).png"),[System.Drawing.Imaging.ImageFormat]::Png); $scaled.Dispose() }
+          $hicon = $bmp.GetHicon()
+          $icon = [System.Drawing.Icon]::FromHandle($hicon)
           $stream = [System.IO.File]::Create((Join-Path $dir "icon.ico"))
-          $icon.Save($stream)
-          $stream.Dispose()
-          $icon.Dispose()
-          $brush.Dispose()
-          $graphics.Dispose()
-          $bitmap.Dispose()
+          $icon.Save($stream); $stream.Dispose(); $icon.Dispose()
+          $g.Dispose(); $bmp.Dispose(); $bg.Dispose(); $round.Dispose(); $edge.Dispose(); $navy.Dispose(); $ivory.Dispose(); $pagePen.Dispose(); $linePen.Dispose(); $cyan.Dispose(); $medal.Dispose(); $medalEdge.Dispose(); $aqua.Dispose(); $check.Dispose()
+      - name: Configure signed updater artifacts
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          WRITERTRACK_UPDATER_PUBLIC_KEY: ${{ vars.WRITERTRACK_UPDATER_PUBLIC_KEY }}
+        run: |
+          $configPath = "WriterTrack-Rust/src-tauri/tauri.conf.json"
+          $config = Get-Content $configPath -Raw | ConvertFrom-Json
+          if ($env:TAURI_SIGNING_PRIVATE_KEY -and $env:WRITERTRACK_UPDATER_PUBLIC_KEY) {
+            $config.plugins.updater.pubkey = $env:WRITERTRACK_UPDATER_PUBLIC_KEY
+            $config.bundle | Add-Member -NotePropertyName createUpdaterArtifacts -NotePropertyValue $true -Force
+            "WRITERTRACK_UPDATER_PUBLIC_KEY=$env:WRITERTRACK_UPDATER_PUBLIC_KEY" >> $env:GITHUB_ENV
+            "UPDATER_SIGNING_READY=true" >> $env:GITHUB_ENV
+            Write-Host "Signed updater artifacts enabled."
+          } else {
+            $config.bundle | Add-Member -NotePropertyName createUpdaterArtifacts -NotePropertyValue $false -Force
+            "UPDATER_SIGNING_READY=false" >> $env:GITHUB_ENV
+            Write-Warning "Updater signing secrets are not configured; building installer without in-app update artifacts."
+          }
+          $config | ConvertTo-Json -Depth 100 | Set-Content $configPath
       - name: Build NSIS installer
         working-directory: WriterTrack-Rust/src-tauri
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          WRITERTRACK_UPDATER_PUBLIC_KEY: ${{ vars.WRITERTRACK_UPDATER_PUBLIC_KEY }}
         run: cargo tauri build --target x86_64-pc-windows-msvc
+      - name: Create updater manifest
+        if: startsWith(github.ref, 'refs/tags/v') && env.UPDATER_SIGNING_READY == 'true'
+        shell: pwsh
+        run: |
+          $bundle = "WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis"
+          $archive = Get-ChildItem $bundle -Filter "*.nsis.zip" | Select-Object -First 1
+          if (-not $archive) { throw "Signed NSIS updater archive (*.nsis.zip) was not generated." }
+          $signature = Get-Content "$($archive.FullName).sig" -Raw
+          $version = (Get-Content "WriterTrack-Rust/src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json).version
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME/$($archive.Name)"
+          $manifest = @{ version=$version; notes="Atualização do WriterTrack $version"; pub_date=(Get-Date).ToUniversalTime().ToString("o"); platforms=@{ "windows-x86_64"=@{ signature=$signature.Trim(); url=$url } } } | ConvertTo-Json -Depth 8
+          Set-Content "latest.json" $manifest
+      - name: Publish signed updater release
+        if: startsWith(github.ref, 'refs/tags/v') && env.UPDATER_SIGNING_READY == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+            WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.nsis.zip
+            WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.nsis.zip.sig
+            latest.json
+          generate_release_notes: true
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
           name: WriterTrack-Windows-Installer
-          path: WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+          path: |
+            WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+            WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe.sig
           if-no-files-found: error

@@ -1,6 +1,6 @@
 [package]
 name = "writertrack"
-version = "0.4.3"
+version = "0.4.4"
 description = "Monitor de produtividade de escrita"
 authors = ["WriterTrack"]
 edition = "2021"

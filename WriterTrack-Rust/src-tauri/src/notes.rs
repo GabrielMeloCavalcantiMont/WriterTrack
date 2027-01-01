@@ -91,6 +91,15 @@ pub fn create_note(title:String,content:String,tag:Option<String>,state:State<'_
  item(&c,c.last_insert_rowid())
 }
 #[tauri::command]
+pub fn update_note(id:i64,title:String,content:String,tag:Option<String>,state:State<'_,NotesData>)->Result<NoteItem,String>{
+ let title=title.trim();if id<=0||title.is_empty()||title.len()>160{return Err("O título deve ter entre 1 e 160 caracteres.".into())}
+ if content.len()>2_000_000{return Err("A anotação excede o limite de 2 MB.".into())}
+ let clean=tag.map(|x|x.trim().to_string()).filter(|x|!x.is_empty());
+ let c=db(&state)?;let fid=if let Some(t)=clean.as_ref(){Some(folder_id(&c,t,false)?)}else{None};
+ let n=c.execute("UPDATE notes SET title=?1,content=?2,genre_tag=?3,folder_id=?4 WHERE id=?5",params![title,content,clean,fid,id]).map_err(|e|e.to_string())?;
+ if n==0{return Err("Anotação não encontrada.".into())}item(&c,id)
+}
+#[tauri::command]
 pub fn import_note_files(state:State<'_,NotesData>)->Result<Vec<NoteItem>,String>{
  let Some(paths)=rfd::FileDialog::new().set_title("Adicionar arquivos à central de anotações").pick_files() else{return Ok(Vec::new())};
  let c=db(&state)?;let mut out=Vec::new();

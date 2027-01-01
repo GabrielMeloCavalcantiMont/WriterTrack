@@ -103,8 +103,8 @@ jobs:
         shell: pwsh
         run: |
           $bundle = "WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis"
-          $archive = Get-ChildItem $bundle -Filter "*.exe" | Where-Object { $_.Name -notlike "*.sig" } | Select-Object -First 1
-          if (-not $archive) { throw "Signed NSIS updater installer was not generated." }
+          $archive = Get-ChildItem $bundle -Filter "*.nsis.zip" | Select-Object -First 1
+          if (-not $archive) { throw "Signed NSIS updater archive (*.nsis.zip) was not generated." }
           $signature = Get-Content "$($archive.FullName).sig" -Raw
           $version = (Get-Content "WriterTrack-Rust/src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json).version
           $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME/$($archive.Name)"
@@ -116,7 +116,8 @@ jobs:
         with:
           files: |
             WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
-            WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe.sig
+            WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.nsis.zip
+            WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.nsis.zip.sig
             latest.json
           generate_release_notes: true
       - name: Upload installer

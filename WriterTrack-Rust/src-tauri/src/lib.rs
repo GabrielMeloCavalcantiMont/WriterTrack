@@ -8,6 +8,7 @@ use tauri::{Emitter, Manager, State};
 use tauri_plugin_updater::UpdaterExt;
 use zip::ZipArchive;
 mod projects;
+mod notes;
 
 #[derive(Serialize)]
 #[serde(rename_all="camelCase")]
@@ -289,14 +290,15 @@ pub fn run(){
         let c=db_connect(&db_path).map_err(std::io::Error::other)?;
         let goal=read_goal(&c); let restored=read_file_path(&c);
         app.manage(AppData{inner:Arc::new(Mutex::new(Inner{db_path:db_path.clone(),file_path:restored.clone(),last_snapshot:None,watcher:None,daily_goal:goal}))});
-        app.manage(projects::ProjectData{db_path});
+        app.manage(projects::ProjectData{db_path:db_path.clone()});
+        app.manage(notes::NotesData{db_path});
         if let Some(path)=restored {
             let handle=app.handle().clone(); let state=app.state::<AppData>();
             start_watch(&handle,&state,path)?; update_file(&handle,&state);
         }
         Ok(())
       })
-      .invoke_handler(tauri::generate_handler![get_state,choose_file,set_goal,refresh,set_active_project_file,check_for_update,install_update,projects::list_projects,projects::create_project,projects::update_project,projects::delete_project,projects::attach_project_file,projects::remove_project_file,projects::open_project_file,projects::save_session,projects::list_sessions])
+      .invoke_handler(tauri::generate_handler![get_state,choose_file,set_goal,refresh,set_active_project_file,check_for_update,install_update,projects::list_projects,projects::create_project,projects::update_project,projects::delete_project,projects::attach_project_file,projects::remove_project_file,projects::open_project_file,projects::save_session,projects::list_sessions,notes::list_note_folders,notes::list_notes,notes::create_note_folder,notes::delete_note_folder,notes::create_note,notes::import_note_files,notes::set_note_tag,notes::delete_note,notes::open_note_file])
       .on_window_event(|window,event|{
         if let tauri::WindowEvent::CloseRequested{api,..}=event {
             api.prevent_close();

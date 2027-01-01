@@ -108,15 +108,15 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $bundle = "WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis"
-          $archive = Get-ChildItem $bundle -Filter "*.nsis.zip" | Select-Object -First 1
-          if (-not $archive) { throw "Missing signed NSIS updater archive (*.nsis.zip)." }
-          $signaturePath = "$($archive.FullName).sig"
+          $installer = Get-ChildItem $bundle -Filter "*.exe" | Select-Object -First 1
+          if (-not $installer) { throw "Missing NSIS installer (*.exe)." }
+          $signaturePath = "$($installer.FullName).sig"
           if (-not (Test-Path $signaturePath)) { throw "Missing updater signature: $signaturePath" }
           $signature = (Get-Content $signaturePath -Raw).Trim()
           if ([string]::IsNullOrWhiteSpace($signature)) { throw "Updater signature file is empty." }
           $version = (Get-Content "WriterTrack-Rust/src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json).version
           $tag = "v$version"
-          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/$($archive.Name)"
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/$($installer.Name)"
           $manifest = @{
             version = $version
             notes = "Atualização do WriterTrack $version"
@@ -138,8 +138,6 @@ jobs:
           make_latest: true
           files: |
             WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
-            WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.nsis.zip
-            WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.nsis.zip.sig
             latest.json
           generate_release_notes: true
       - name: Upload installer

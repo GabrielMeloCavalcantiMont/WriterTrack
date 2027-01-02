@@ -271,6 +271,11 @@ fn start_watch(app:&tauri::AppHandle,state:&AppData,path:PathBuf)->Result<(),Str
 }
 
 #[tauri::command]
+fn get_app_version(app: tauri::AppHandle) -> String {
+    app.package_info().version.to_string()
+}
+
+#[tauri::command]
 async fn check_for_update(app: tauri::AppHandle) -> Result<Option<UpdateInfo>, String> {
     let public_key = option_env!("WRITERTRACK_UPDATER_PUBLIC_KEY").unwrap_or("");
     if public_key.trim().is_empty() {
@@ -359,7 +364,7 @@ pub fn run(){
         }
         Ok(())
       })
-      .invoke_handler(tauri::generate_handler![get_state,choose_file,set_goal,refresh,set_active_project_file,check_for_update,install_update,projects::list_projects,projects::create_project,projects::update_project,projects::delete_project,projects::attach_project_file,projects::remove_project_file,projects::open_project_file,projects::save_session,projects::list_sessions,notes::list_note_folders,notes::list_notes,notes::create_note_folder,notes::delete_note_folder,notes::create_note,notes::update_note,notes::import_note_files,notes::set_note_tag,notes::delete_note,notes::open_note_file,editor::list_documents,editor::load_document,editor::save_document])
+      .invoke_handler(tauri::generate_handler![get_state,choose_file,set_goal,refresh,set_active_project_file,get_app_version,check_for_update,install_update,projects::list_projects,projects::create_project,projects::update_project,projects::delete_project,projects::attach_project_file,projects::remove_project_file,projects::open_project_file,projects::save_session,projects::list_sessions,notes::list_note_folders,notes::list_notes,notes::create_note_folder,notes::delete_note_folder,notes::create_note,notes::update_note,notes::import_note_files,notes::set_note_tag,notes::delete_note,notes::open_note_file,editor::list_documents,editor::load_document,editor::save_document])
       .on_window_event(|window,event|{
         if let tauri::WindowEvent::CloseRequested{api,..}=event {
             api.prevent_close();

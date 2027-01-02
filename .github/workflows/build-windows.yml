@@ -211,7 +211,7 @@ jobs:
             pub_date = (Get-Date).ToUniversalTime().ToString("o")
             platforms = @{ "windows-x86_64" = @{ signature = $signature; url = $url } }
           } | ConvertTo-Json -Depth 8
-          [System.IO.File]::WriteAllText((Join-Path $PWD "preview-latest.json"), $manifest, [System.Text.UTF8Encoding]::new($false))
+          [System.IO.File]::WriteAllText((Join-Path $PWD "latest.json"), $manifest, [System.Text.UTF8Encoding]::new($false))
       - name: Move preview tag to stable commit
         if: github.ref == 'refs/heads/main' && github.event_name == 'push' && env.UPDATER_SIGNING_READY == 'true'
         shell: pwsh
@@ -230,7 +230,7 @@ jobs:
           prerelease: true
           make_latest: false
           overwrite_files: true
-          files: preview-latest.json
+          files: latest.json
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:

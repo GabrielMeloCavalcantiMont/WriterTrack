@@ -82,6 +82,10 @@ jobs:
           $configPath = "WriterTrack-Rust/src-tauri/tauri.conf.json"
           $config = Get-Content $configPath -Raw | ConvertFrom-Json
           $version = $config.version
+          if ($env:GITHUB_REF -eq "refs/heads/feature/0.5.0-editor-redesign") {
+            $version = "0.5.0-beta.$env:GITHUB_RUN_NUMBER"
+            $config.version = $version
+          }
           if (-not $env:TAURI_SIGNING_PRIVATE_KEY -or -not $env:WRITERTRACK_UPDATER_PUBLIC_KEY) {
             throw "Updater signing is required for a distributable build. Configure TAURI_SIGNING_PRIVATE_KEY and WRITERTRACK_UPDATER_PUBLIC_KEY."
           }
@@ -102,6 +106,53 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           WRITERTRACK_UPDATER_PUBLIC_KEY: ${{ vars.WRITERTRACK_UPDATER_PUBLIC_KEY }}
         run: cargo tauri build --target x86_64-pc-windows-msvc
+      - name: Create preview updater manifest
+        if: github.ref == 'refs/heads/feature/0.5.0-editor-redesign' && github.event_name == 'push' && env.UPDATER_SIGNING_READY == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $bundle = "WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis"
+          $installer = Get-ChildItem $bundle -Filter "*.exe" | Select-Object -First 1
+          if (-not $installer) { throw "Missing NSIS installer (*.exe)." }
+          $signaturePath = "$($installer.FullName).sig"
+          if (-not (Test-Path $signaturePath)) { throw "Missing updater signature: $signaturePath" }
+          $signature = (Get-Content $signaturePath -Raw).Trim()
+          if ([string]::IsNullOrWhiteSpace($signature)) { throw "Updater signature file is empty." }
+          $version = (Get-Content "WriterTrack-Rust/src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json).version
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/preview/$($installer.Name)"
+          $manifest = @{
+            version = $version
+            notes = "Pré-release do WriterTrack $version. Esta versão contém alterações em desenvolvimento."
+            pub_date = (Get-Date).ToUniversalTime().ToString("o")
+            platforms = @{ "windows-x86_64" = @{ signature = $signature; url = $url } }
+          } | ConvertTo-Json -Depth 8
+          [System.IO.File]::WriteAllText((Join-Path $PWD "latest.json"), $manifest, [System.Text.UTF8Encoding]::new($false))
+          $parsed = Get-Content "latest.json" -Raw | ConvertFrom-Json
+          if ($parsed.version -ne $version -or -not $parsed.platforms.'windows-x86_64'.url -or -not $parsed.platforms.'windows-x86_64'.signature) {
+            throw "Generated preview updater manifest failed validation."
+          }
+      - name: Move preview tag to this build
+        if: github.ref == 'refs/heads/feature/0.5.0-editor-redesign' && github.event_name == 'push' && env.UPDATER_SIGNING_READY == 'true'
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f preview $env:GITHUB_SHA
+          git push origin refs/tags/preview --force
+      - name: Publish preview update
+        if: github.ref == 'refs/heads/feature/0.5.0-editor-redesign' && github.event_name == 'push' && env.UPDATER_SIGNING_READY == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: preview
+          target_commitish: ${{ github.sha }}
+          name: WriterTrack — Pré-release contínua
+          prerelease: true
+          make_latest: false
+          overwrite_files: true
+          files: |
+            WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+            WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe.sig
+            latest.json
       - name: Validate updater artifacts and create manifest
         if: github.ref == 'refs/heads/main' && github.event_name == 'push' && env.UPDATER_SIGNING_READY == 'true'
         shell: pwsh

@@ -191,6 +191,46 @@ jobs:
             WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
             latest.json
           generate_release_notes: true
+      - name: Create stable manifest for preview channel
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push' && env.UPDATER_SIGNING_READY == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $bundle = "WriterTrack-Rust/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis"
+          $installer = Get-ChildItem $bundle -Filter "*.exe" | Select-Object -First 1
+          if (-not $installer) { throw "Missing NSIS installer (*.exe)." }
+          $signaturePath = "$($installer.FullName).sig"
+          if (-not (Test-Path $signaturePath)) { throw "Missing updater signature: $signaturePath" }
+          $signature = (Get-Content $signaturePath -Raw).Trim()
+          $version = (Get-Content "WriterTrack-Rust/src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json).version
+          $tag = "v$version"
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/$($installer.Name)"
+          $manifest = @{
+            version = $version
+            notes = "Versão estável do WriterTrack $version"
+            pub_date = (Get-Date).ToUniversalTime().ToString("o")
+            platforms = @{ "windows-x86_64" = @{ signature = $signature; url = $url } }
+          } | ConvertTo-Json -Depth 8
+          [System.IO.File]::WriteAllText((Join-Path $PWD "preview-latest.json"), $manifest, [System.Text.UTF8Encoding]::new($false))
+      - name: Move preview tag to stable commit
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push' && env.UPDATER_SIGNING_READY == 'true'
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f preview $env:GITHUB_SHA
+          git push origin refs/tags/preview --force
+      - name: Publish stable manifest to preview channel
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push' && env.UPDATER_SIGNING_READY == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: preview
+          target_commitish: ${{ github.sha }}
+          name: WriterTrack — Canal de atualização
+          prerelease: true
+          make_latest: false
+          overwrite_files: true
+          files: preview-latest.json
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
